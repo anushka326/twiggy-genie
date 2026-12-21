@@ -1,0 +1,45 @@
+# Official inputs and private outputs. Keep the source ZIP in place.
+*.zip
+data/raw/**
+!data/raw/.gitkeep
+twiggy_genie_v1/
+restaurants.csv
+restaurants.json
+dishes.csv
+dishes.json
+intents.json
+evals/results/
+*.log
+*.dump
+*.sql.gz
+
+# Local configuration and credentials
+.env*
+!.env.example
+*.pem
+*.key
+.vercel/
+.aws/
+
+# Python and tests
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage*
+htmlcov/
+*.sqlite*
+
+# Web build and local editors
+node_modules/
+dist/
+coverage/
+.vite/
+*.tsbuildinfo
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
