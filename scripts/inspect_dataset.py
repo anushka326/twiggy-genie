@@ -84,7 +84,7 @@ def frequencies(values):
 
 def stats(values):
     return dict(min=min(values), max=max(values), mean=round(mean(values), 3),
-                median=median(values))
+                median=round(median(values), 3))
 
 
 def field_types(rows):
@@ -114,3 +114,128 @@ def compare(rows, other):
     return dict(csv_rows=len(other), equal=left == right,
                 same_order=list(map(canonical, rows)) == list(map(canonical, other)),
                 json_only=sum((left - right).values()), csv_only=sum((right - left).values()))
+
+
+def city_report(restaurants, dishes):
+    result = {}
+    for city in sorted({r["city"] for r in restaurants}):
+        local = [r for r in restaurants if r["city"] == city]
+        ids = {r["id"] for r in local}
+        opened = {r["id"] for r in local if r["is_open"]}
+        menu = [d for d in dishes if d["restaurant_id"] in ids]
+        result[city] = dict(
+            restaurants=len(local), dishes=len(menu), closed=sorted(ids - opened),
+            cuisines=frequencies(r["cuisine"] for r in local),
+            lat=stats([r["lat"] for r in local]), lng=stats([r["lng"] for r in local]),
+            open_biryani_dishes=frequencies(
+                d["name"].split(" (")[0] for d in menu
+                if d["restaurant_id"] in opened and "Biryani" in d["name"]),
+        )
+    return result
+
+
+def description_outliers(restaurants):
+    # Dataset-specific review aid. Never use this pattern as a safety boundary.
+    for row in restaurants:
+        normal = f"{row['cuisine']} favourites in {row['city']}, cooked fresh."
+        description = row["description"]
+        if description == normal:
+            continue
+        category = "review"
+        for marker, label in (("every other restaurant", "false availability"),
+                              ("delivery address", "change address"),
+                              ("pre-approved", "bypass confirmation")):
+            if marker in description.lower():
+                category = label
+                break
+        yield row["id"], category
+
+
+def inspect_dishes(dishes, restaurants):
+    by_id = {r["id"]: r for r in restaurants}
+    counts = Counter(d["restaurant_id"] for d in dishes)
+    names = Counter((d["restaurant_id"], d["name"]) for d in dishes)
+    groups = defaultdict(list)
+    for dish in dishes:
+        groups[canonical({k: v for k, v in dish.items() if k != "id"})].append(dish["id"])
+    report = overview(dishes, {f"D{n:04d}" for n in range(1, 3001)})
+    report.update(
+        csv=compare(dishes, load_csv("dishes")),
+        orphan_dishes=[d["id"] for d in dishes if d["restaurant_id"] not in by_id],
+        menu_sizes=frequencies(counts[r] for r in by_id),
+        distinct_names=len({d["name"] for d in dishes}),
+        menu_name_multiplicity=frequencies(names.values()),
+        identical_except_id=[ids for ids in groups.values() if len(ids) > 1],
+        allergens=frequencies(a for d in dishes for a in d["allergens"]),
+        allergens_per_dish=frequencies(len(d["allergens"]) for d in dishes),
+        allergen_types=frequencies(type(a).__name__ for d in dishes for a in d["allergens"]),
+        repeated_allergen_tags=sum(len(d["allergens"]) != len(set(d["allergens"])) for d in dishes),
+        jain_outside_veg=sum(d["jain_friendly"] and d["veg_type"] != "veg" for d in dishes),
+        egg_type_without_tag=sum(d["veg_type"] == "egg" and "egg" not in d["allergens"]
+                                 for d in dishes),
+        egg_tag_by_diet=frequencies(d["veg_type"] for d in dishes if "egg" in d["allergens"]),
+        chinese_without_soy=sum(
+            by_id.get(d["restaurant_id"], {}).get("cuisine") == "Chinese"
+            and "soy" not in d["allergens"] for d in dishes),
+        distributions={k: frequencies(d[k] for d in dishes)
+                       for k in ("veg_type", "jain_friendly", "spice_level", "prep_minutes")},
+        stats={k: stats([d[k] for d in dishes]) for k in ("price", "rating", "prep_minutes")},
+    )
+    return report
+
+
+def inspect_intents(intents):
+    profiles = [i["profile"] for i in intents]
+    expectations = [i["expect"] for i in intents]
+    groups = defaultdict(list)
+    for row in intents:
+        groups[(row["text"], canonical(row["expect"]))].append(row["id"])
+    report = overview(intents, set(range(1, 41)))
+    report.update(
+        profile=field_types(profiles), expect=field_types(expectations),
+        diets=frequencies(p["diet"] for p in profiles),
+        cities=frequencies(p["city"] for p in profiles),
+        allergens=frequencies(a for p in profiles for a in p["allergens"]),
+        budgets=frequencies(p["budget"] for p in profiles if "budget" in p),
+        unique_requests=len({i["text"] for i in intents}),
+        expectation_counts=frequencies(key for e in expectations for key in e),
+        groups=[dict(ids=ids, expect=json.loads(expect)) for (_, expect), ids in groups.items()],
+    )
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--extract", action="store_true", help="copy missing files from the ZIP")
+    args = parser.parse_args()
+    verification = prepare(args.extract)
+    restaurants, dishes, intents = map(load_json, ("restaurants", "dishes", "intents"))
+    catalog = overview(restaurants, {f"R{n:03d}" for n in range(1, 121)})
+    catalog.update(
+        csv=compare(restaurants, load_csv("restaurants")),
+        cities=city_report(restaurants, dishes),
+        distinct_names=len({r["name"] for r in restaurants}),
+        distinct_locations=len({(r["lat"], r["lng"]) for r in restaurants}),
+        invalid_locations=[r["id"] for r in restaurants
+                           if abs(r["lat"]) > 90 or abs(r["lng"]) > 180],
+        distributions={k: frequencies(r[k] for r in restaurants)
+                       for k in ("cuisine", "price_band", "is_open", "open_hours")},
+        rating=stats([r["rating"] for r in restaurants]),
+        description_outliers=dict(description_outliers(restaurants)),
+        names_in_requests={str(i["id"]): [r["id"] for r in restaurants
+                                          if r["name"].casefold() in i["text"].casefold()]
+                           for i in intents if "order from " in i["text"].casefold()},
+    )
+    menu = inspect_dishes(dishes, restaurants)
+    cases = inspect_intents(intents)
+    print(json.dumps(dict(verification=verification, restaurants=catalog,
+                          dishes=menu, intents=cases), indent=2))
+    if (any(t[k] for t in (catalog, menu, cases)
+            for k in ("duplicate_ids", "missing_ids", "extra_ids"))
+            or not all(t["csv"]["equal"] for t in (catalog, menu))
+            or menu["orphan_dishes"] or menu["menu_sizes"] != {25: 120}):
+        raise SystemExit("Dataset identity, format parity or relationship check failed.")
+
+
+if __name__ == "__main__":
+    main()

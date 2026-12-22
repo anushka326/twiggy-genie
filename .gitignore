@@ -11,6 +11,9 @@ intents.json
 evals/results/
 *.log
 *.dump
+*.sql
+*.backup
+*.pgdata
 *.sql.gz
 
 # Local configuration and credentials
