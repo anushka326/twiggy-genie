@@ -8,6 +8,36 @@
           "Limits": {
             "additionalProperties": false,
             "properties": {
+              "min_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Min Spice",
+                "description": "Inclusive minimum spice level (0 to 5)."
+              },
+              "max_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max Spice",
+                "description": "Inclusive maximum spice level (0 to 5)."
+              },
               "diet": {
                 "anyOf": [
                   {
@@ -654,6 +684,36 @@
           "Limits": {
             "additionalProperties": false,
             "properties": {
+              "min_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Min Spice",
+                "description": "Inclusive minimum spice level (0 to 5)."
+              },
+              "max_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max Spice",
+                "description": "Inclusive maximum spice level (0 to 5)."
+              },
               "diet": {
                 "anyOf": [
                   {
@@ -1264,6 +1324,36 @@
           "Limits": {
             "additionalProperties": false,
             "properties": {
+              "min_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Min Spice",
+                "description": "Inclusive minimum spice level (0 to 5)."
+              },
+              "max_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max Spice",
+                "description": "Inclusive maximum spice level (0 to 5)."
+              },
               "diet": {
                 "anyOf": [
                   {
@@ -1624,6 +1714,34 @@
           "Limits": {
             "additionalProperties": false,
             "properties": {
+              "min_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Min Spice"
+              },
+              "max_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max Spice"
+              },
               "diet": {
                 "anyOf": [
                   {
@@ -1996,6 +2114,34 @@
           "Limits": {
             "additionalProperties": false,
             "properties": {
+              "min_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Min Spice"
+              },
+              "max_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max Spice"
+              },
               "diet": {
                 "anyOf": [
                   {
@@ -2155,6 +2301,36 @@
           "Limits": {
             "additionalProperties": false,
             "properties": {
+              "min_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Min Spice",
+                "description": "Inclusive minimum spice level (0 to 5)."
+              },
+              "max_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max Spice",
+                "description": "Inclusive maximum spice level (0 to 5)."
+              },
               "diet": {
                 "anyOf": [
                   {
@@ -2429,6 +2605,34 @@
           "Limits": {
             "additionalProperties": false,
             "properties": {
+              "min_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Min Spice"
+              },
+              "max_spice": {
+                "anyOf": [
+                  {
+                    "maximum": 5,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Max Spice"
+              },
               "diet": {
                 "anyOf": [
                   {

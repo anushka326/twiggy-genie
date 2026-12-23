@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 from collections import OrderedDict
@@ -18,6 +19,10 @@ from starlette.exceptions import HTTPException
 from starlette.routing import Route
 
 from app.api.accounts import router
+from app.api.chat import router as chat_router
+from app.agent.provider import Groq
+from app.agent.store import Store
+from app.models.chat import AgentRun, Conversation
 from app.api.commerce import router as commerce_router
 from app.core.config import Settings, load_settings
 from app.core.database import build_engine, get_session
@@ -44,13 +49,16 @@ def error(status: int, code: str, message: str, field: str | None = None,
 
 class RateLimit:
     """Bounded per-process protection for the prototype. Called on the event loop."""
-    limits = {"/api/auth/login": 30, "/api/auth/signup": 20, "/api/eval/token": 120, PATH: 240}
+    limits = {"/api/auth/login": 30, "/api/auth/signup": 20, "/api/eval/token": 120,
+              PATH: 240, "/api/chat": 45}
 
     def __init__(self):
         self.windows = OrderedDict()
 
     def exceeded(self, request: Request) -> bool:
         path = request.url.path
+        if path.startswith("/api/chat/"):
+            path = "/api/chat"
         if path not in self.limits or (path != PATH and request.method != "POST"):
             return False
         now = monotonic()
@@ -64,7 +72,7 @@ class RateLimit:
         return count >= self.limits[path]
 
 
-def create_app(settings: Settings | None = None, engine: Engine | Connection | None = None):
+def create_app(settings: Settings | None = None, engine: Engine | Connection | None = None, *, provider=None):
     config = settings or load_settings()
     limiter = RateLimit()
 
@@ -73,11 +81,13 @@ def create_app(settings: Settings | None = None, engine: Engine | Connection | N
         try:
             async with mcp.lifespan():
                 yield
+                if app.state.turns:
+                    await asyncio.gather(*app.state.turns, return_exceptions=True)
         finally:
             if engine is None:
                 app.state.engine.dispose()
 
-    app = FastAPI(title="Twiggy Commerce API", version="0.4.0", lifespan=lifespan)
+    app = FastAPI(title="Twiggy Commerce API", version="0.5.0", lifespan=lifespan)
     app.state.settings = config
     app.state.engine = engine if engine is not None else build_engine(config.database_url)
 
@@ -103,7 +113,7 @@ def create_app(settings: Settings | None = None, engine: Engine | Connection | N
         return response
 
     app.add_middleware(CORSMiddleware, allow_origins=config.origins,
-                       allow_methods=["GET", "POST", "PUT", "PATCH"],
+                       allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
                        allow_headers=["Authorization", "Content-Type"])
 
     @app.exception_handler(ApiError)
@@ -139,7 +149,7 @@ def create_app(settings: Settings | None = None, engine: Engine | Connection | N
         # Check access to all migrated tables and the presence of the catalogue.
         probes = [select(model).exists() for model in (
             Restaurant, Dish, User, Profile, Cart, CartItem, CartRequest,
-            Confirmation, Order, OrderItem, OrderEvent,
+            Confirmation, Order, OrderItem, OrderEvent, Conversation, AgentRun,
         )]
         present = db.execute(select(*probes)).one()
         if not all(present[:2]):
@@ -148,7 +158,11 @@ def create_app(settings: Settings | None = None, engine: Engine | Connection | N
 
     app.include_router(router)
     app.include_router(commerce_router)
+    app.include_router(chat_router)
     # An ASGI route passes the original path to the SDK, with no mount redirect.
     mcp = CommerceMCP(config, app.state.engine)
+    app.state.chat = Store(config, app.state.engine, mcp.guard)
+    app.state.provider = provider or Groq(config)
+    app.state.turns = set()
     app.router.routes.append(Route(PATH, endpoint=mcp, name="mcp"))
     return app

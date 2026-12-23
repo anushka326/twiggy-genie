@@ -17,6 +17,8 @@ Status = Literal["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVER
 
 
 class Limits(Input):
+    min_spice: int | None = Field(None, ge=0, le=5, strict=True, exclude_if=lambda v: v is None)
+    max_spice: int | None = Field(None, ge=0, le=5, strict=True, exclude_if=lambda v: v is None)
     diet: Diet | None = None
     exclude_allergens: Tags = Field(default_factory=list)
     max_total: int | None = Field(None, ge=0, strict=True)

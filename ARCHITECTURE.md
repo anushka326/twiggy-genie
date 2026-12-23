@@ -1,6 +1,6 @@
 # Twiggy Genie architecture
 
-The [brief](PROBLEM_STATEMENT.md) defines three cooperating systems. Commerce and the external MCP interface are running locally. The diagram includes the planned Genie client. See the [five MCP walkthrough diagrams](docs/MCP_TOOLS.md), [commerce flow](docs/COMMERCE_FLOW.md), [API contract](docs/API_CONTRACT.md) and [Phase 4 results](docs/PHASE_4_REPORT.md).
+Commerce, authenticated MCP and the Genie agent run locally. The [Phase 5B web app](docs/FRONTEND_ARCHITECTURE.md) runs on its own origin. See the [brief](PROBLEM_STATEMENT.md), [Genie architecture and seven diagrams](docs/AGENT_ARCHITECTURE.md), [MCP walkthrough](docs/MCP_TOOLS.md), [commerce flow](docs/COMMERCE_FLOW.md) and [Phase 5A evidence](docs/PHASE_5A_REPORT.md).
 
 ## One purchase path
 
@@ -8,7 +8,8 @@ The [brief](PROBLEM_STATEMENT.md) defines three cooperating systems. Commerce an
 flowchart LR
     UI[Genie web app] -->|chat and SSE| Agent[Genie agent]
     UI -->|auth and profile| REST[FastAPI Commerce API]
-    Agent <-->|native tool proposals| LLM[Groq or Gemini]
+    Agent <-->|native tool proposals| LLM[Groq]
+    Agent <-->|conversation and turn records| DB
     Agent -->|SDK client over HTTP| MCP[Authenticated /mcp]
     External[External MCP client] -->|Streamable HTTP| MCP
     MCP --> Commerce[Commerce services and policies]
@@ -19,13 +20,13 @@ flowchart LR
 
 FastAPI routes REST as before. An exact ASGI route forwards `/mcp` to the [official Python SDK](https://github.com/modelcontextprotocol/python-sdk). The parent lifespan enters the SDK session manager before serving requests and exits it before disposing the database engine. Stateless JSON responses avoid server affinity and session reattachment. Each request authenticates, then the SDK handles the protocol and dispatches to Commerce in a worker thread. REST and MCP both use the same transaction code.
 
-The proposed web client uses React, Vite, TypeScript and Tailwind with accessible forms and dialogs. The chat coordinator can run alongside the two existing interfaces.
+The web client uses React, Vite, TypeScript and Tailwind with accessible forms and dialogs. The chat coordinator runs alongside REST and MCP.
 
-Genie will use [the asynchronous client](backend/app/mcp/client.py). Supply a trusted server base URL and credentials for the verified chat user on the server. Discover tools via `tools/list` and adapt the live schemas to the chosen provider. Keep private identifiers in server state. The coordinator will allow placement only after distinct authenticated approval events. Use one client per identity with response caching off. Never put a bearer in the model context or use model-supplied destinations.
+Genie uses [the asynchronous client](backend/app/mcp/client.py). Supply a trusted server base URL and credentials for the verified chat user on the server. Discover tools via `tools/list` and adapt the live schemas to the chosen provider. Keep private identifiers in server state. The coordinator allows placement only after distinct authenticated approval events. Use one client per identity with response caching off. Never put a bearer in the model context or use model-supplied destinations.
 
 ## Data model
 
-PostgreSQL is hosted on Supabase for development. Alembic revision `0001_foundation` owns the first four tables below in the private `twiggy` schema. Revision `0002_commerce` adds the next seven tables, through `order_events`. Conversation data remains planned for Phase 5. SQLAlchemy 2 uses synchronous Psycopg 3 sessions scoped to each request. FastAPI runs the synchronous handlers in its worker pool, keeping the transaction boundaries straightforward. MCP runs authentication and tool execution in separate short-lived SQLAlchemy sessions via AnyIO workers. Neither session spans the time the user spends considering a preview. Pydantic 2 validates API inputs and outputs. Account times use timezone-aware `timestamptz` with UTC timestamps, prices and budgets are integer INR, and new application identities are UUIDs. Preserve source IDs and restrict deletion of referenced catalogue records.
+PostgreSQL is hosted on Supabase for development. Alembic revision `0001_foundation` owns the first four tables below in the private `twiggy` schema. Revision `0002_commerce` adds the next seven tables, through `order_events`. Revision `0003_chat` adds two tables for a total of 13 application tables. SQLAlchemy 2 uses synchronous Psycopg 3 sessions scoped to each request. FastAPI runs the synchronous handlers in its worker pool, keeping the transaction boundaries straightforward. MCP runs authentication and tool execution in separate short-lived SQLAlchemy sessions via AnyIO workers. Neither session spans the time the user spends considering a preview. Pydantic 2 validates API inputs and outputs. Account times use timezone-aware `timestamptz` with UTC timestamps, prices and budgets are integer INR, and new application identities are UUIDs. Preserve source IDs and restrict deletion of referenced catalogue records.
 
 Member signup inserts a user and profile in one transaction. Only the verified JWT subject selects the profile. Member writes lock the profile and increase its version so later previews can reject stale information. The evaluator route always inserts a fresh expiring account using the supplied profile and mean coordinates of all 20 restaurants in its city. Its bearer has MCP purpose. Identity reads and commerce accept this bearer. Only members can edit their profiles. See [account endpoints](docs/API_CONTRACT.md).
 
@@ -42,7 +43,8 @@ Member signup inserts a user and profile in one transaction. Only the verified J
 | `orders` | `id PK, user_id FK, confirmation_id UNIQUE, restaurant_id FK, address_snapshot, total, eta_minutes, status, placed_at, updated_at`. Store frozen positive total and allowed status | Composite FK `(confirmation_id,user_id)` prevents cross-owner checkout. Index `(user_id,placed_at DESC)` and active status/time for simulation |
 | `order_items` | `order_id FK, dish_id FK, name, unit_price, quantity, veg_type, jain_friendly, allergens`. PK `(order_id,dish_id)`. Positive price and quantity | Many per order. Snapshot fields preserve history if the menu changes |
 | `order_events` | `order_id FK, status, occurred_at`. PK `(order_id,status)` | Append once per transition. Index `(order_id,occurred_at)` for the timeline |
-| `conversations` and `messages` | Conversation `id PK, user_id FK, state, limits, updated_at`. Message `conversation_id FK, sequence, role, safe_content, created_at`, PK `(conversation_id,sequence)` | Index `(user_id,updated_at)`. Scope messages through the owned conversation. Never store tokens in chat history |
+| `conversations` | UUID, owner FK, title, sequence, JSON state, encrypted pending proof, active run and deadline, timestamps | Lock at claim and finish. Read by authenticated owner |
+| `agent_runs` | UUID, conversation FK, sequence, event UUID, reply prompt UUID, message, JSON response and timestamp | Unique event and sequence within the conversation. One row per user and assistant exchange |
 
 Use database checks for scalar ranges and allowed values. Use the service transaction for cross-row rules such as totals and state transitions. Validate array entries against the reviewed tag set. With just 25 dishes per menu, start with indexed joins and an array overlap check. Add more indexes only after measuring real queries. No vector store or cache service is needed.
 
@@ -54,30 +56,32 @@ Use database checks for scalar ranges and allowed values. Use the service transa
 2. **ETA.** Calculate Haversine distance in km with Earth radius 6,371 km. Proposed travel minutes are `ceil(distance_km × 60 / 20)` at an assumed 20 km/h. Add each dish's `prep_minutes`. For one restaurant assume parallel cooking, so cart ETA uses maximum prep plus one trip. At 4 km and 15 minutes prep the estimate is 27 minutes. Test zero distance, boundary rounding, and a changed destination.
 3. **Availability.** Treat `is_open` as the dataset's authoritative snapshot, independent of the evaluator's wall clock. Show `open_hours` as schedule metadata. Twelve schedules cross midnight. If live hours are later required, use Asia/Kolkata and handle overnight intervals separately. A false flag always blocks adding, previewing and placing.
 4. **Selection.** Match by city and apply cuisine/rating to the restaurant. Require one dish to satisfy all dish constraints at once. Remove excluded tags and incompatible diets first. Rank the remaining options deterministically. Search and menu are advisory. A direct dish ID goes through the same checks.
-5. **Cart.** Choose one restaurant per cart for a single ETA and closure check. Explicitly resolve restaurant changes before changing items. Compute `sum(unit_price × quantity)` from current rows. No unspecified taxes or fees. Enforce the lower of profile and request caps for the complete total. “Under ₹300” means at most ₹299 in whole rupees. “Up to ₹300” permits ₹300. The [security design](docs/SECURITY_DESIGN.md) covers stale previews, concurrency and safety.
+5. **Cart.** Choose one restaurant per cart for a single ETA and closure check. Explicitly resolve restaurant changes before changing items. Compute `sum(unit_price × quantity)` from current rows. No unspecified taxes or fees. Enforce the lower of profile and request caps for the complete total. Genie maps “under ₹300” to the inclusive cap ₹300 following the Phase 5A example. The earlier analysis considered a strict inequality. Check the boundary again for M6. The [security design](docs/SECURITY_DESIGN.md) covers stale previews, concurrency and safety.
 
 ### Lifecycle and cancellation
 
 The implemented clock-driven simulator uses PLACED at 0 seconds, ACCEPTED at 30, PREPARING at 60, OUT_FOR_DELIVERY at 120 and DELIVERED at 180 by default. Configure four increasing offsets via `SIMULATOR_SECONDS`. These accelerated demo times are separate from delivery estimates. Tracking, history and cancellation lock the order and persist every due event from the stored placement time. Lazy catch-up survives restarts without a background worker. Cancellation in PLACED or ACCEPTED records CANCELLED and prevents further progression. Tests inject a clock.
 
-## How Genie will decide what to do
+## How Genie decides what to do
 
 Use native function calling through one provider selected after a schema and reliability trial. Start with Groq or Gemini. Keep the provider adapter small so it can be changed without changing tool behavior.
 
-1. Load the owned conversation, cart summary, profile restrictions and last referenced IDs. Parse explicit amounts, exclusions, quantities and time limits before any write. Preserve them across turns. If a new constraint is uncertain, clarify before mutation.
+1. Load the owned conversation and profile. Ask `view_cart` for the current contents when resolving a line. Parse common amounts, exclusions, quantities and time limits outside the model. Save those limits with the chat and tighten them at the shopping boundary.
 2. A pending approval takes priority. Only a new explicit user yes for the shown snapshot advances it. A no cancels the pending action. An edit discards it and requires a new preview. Use a server-side coordinator for this branch, never a model-generated yes.
 3. With no clear dish or referent, ask **one** targeted question and stop. “Make it two” with an empty cart needs an item. With one referenced line, send an absolute `set` to two. For a milder swap, find a compatible item with lower spice and replace atomically after resolving any ambiguity.
 4. Expose allowed typed tools to the model. Validate arguments, inject stricter stored limits, enforce allowed actions and call the authenticated MCP endpoint. Redact results, stream a readable summary and update the cart from returned data. The model cannot dispatch `place_order`. Only the coordinator may do so via MCP.
-5. Stop on clarification, refusal, preview, user approval needed, completion or failure. Proposed ceilings are six model rounds, ten tool calls and 45 seconds per turn. Reject loops and duplicate writes. Stream safe response text, never premature success. A preview pauses the loop across turns.
+5. Stop on clarification, refusal, preview, user approval needed, completion or failure. Defaults are six model rounds, ten attempted tool calls and 90 seconds of agent execution per turn. Reject loops and duplicate writes. Stream safe response text, never premature success. A preview pauses the loop across turns.
 
-## Frontend plan
+## Web app
+
+See [the frontend architecture](docs/FRONTEND_ARCHITECTURE.md) for the API client, route boundaries, session model, event parser, shared cart and checkout. [Browser verification](docs/BROWSER_TEST_REPORT.md) records what ran.
 
 | View | Components and key behavior |
 | --- | --- |
 | Signup, login and profile | Credentials form, city/address and location inputs, four diet choices, allergen selector, INR budget and clear validation |
 | Genie chat | Streaming messages, conversation history, expandable redacted tool calls, one-question replies and safe alternatives |
-| Cart and review | Side panel on desktop and accessible drawer on mobile. Show quantity, price, restrictions, total, ETA, expiry and destination. Cart edits go through Genie’s MCP client. Separate the two approval prompts |
-| Orders | Own history, status timeline, cancellation eligibility and refresh. Optional SSE pushes into chat for G3 |
+| Cart and review | Side panel on desktop and accessible drawer on mobile. Show quantity, price, restrictions, total, ETA, expiry and destination. Genie edits via MCP. Explicit menu and quantity controls call the shared Commerce REST API. Separate the two approval prompts |
+| Orders | Own history, status timeline, cancellation eligibility and refresh. Bounded authenticated SSE is available for orders placed in the chat |
 
 Use an authenticated fetch stream for chat, graceful disconnect handling and a final authoritative cart refresh. Never render arbitrary HTML. Deploy only with approval to Vercel for the web app and one Railway or Render backend with HTTPS and persistent PostgreSQL. Verify streaming, exact path routing and bearer forwarding on the deployed host.
 

@@ -41,6 +41,9 @@ node_modules/
 dist/
 coverage/
 .vite/
+frontend/test-results/
+frontend/playwright-report/
+frontend/.screens/
 *.tsbuildinfo
 .idea/
 .vscode/

@@ -18,6 +18,8 @@ def tighten(*rules: Limits) -> Limits:
         return min((v for rule in rules if (v := getattr(rule, field)) is not None), default=None)
 
     return Limits(
+        min_spice=max((r.min_spice for r in rules if r.min_spice is not None), default=None),
+        max_spice=minimum("max_spice"),
         diet=min((r.diet for r in rules if r.diet), key=DIETS.index, default=None),
         exclude_allergens=sorted({tag for r in rules for tag in r.exclude_allergens}),
         max_total=minimum("max_total"), max_eta_minutes=minimum("max_eta_minutes"),
@@ -53,6 +55,9 @@ def restriction(dish: Dish, limits: Limits) -> ApiError | None:
     }
     if not allowed.get(limits.diet, False):
         return ApiError(409, "DIET_CONFLICT", "Choose a dish compatible with your diet.")
+    if ((limits.min_spice is not None and dish.spice_level < limits.min_spice)
+            or (limits.max_spice is not None and dish.spice_level > limits.max_spice)):
+        return ApiError(409, "SPICE_CONFLICT", "Choose a dish within the requested spice range.")
     return None
 
 

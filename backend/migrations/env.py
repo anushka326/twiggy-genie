@@ -7,7 +7,7 @@ from sqlalchemy.schema import CreateSchema
 from app.core.config import load_settings
 from app.core.database import build_engine
 from app.models.foundation import Base
-from app.models import commerce  # Register the Phase 3 tables for Alembic comparisons.
+from app.models import chat, commerce  # Register all mapped tables for Alembic comparisons.
 
 config = context.config
 schema = config.attributes.get("schema", "twiggy")

@@ -1,6 +1,6 @@
 # Commerce and MCP contracts
 
-**Phase 4 status.** Section 1 contains the organizer requirements. Sections 2–6 describe our implemented design choices for MCP, subject to future guidance. Section 7 covers REST. The [complete JSON Schemas](mcp-tools.json) and [tool reference](MCP_TOOLS.md) specify the wire format. Genie is planned.
+**Phase 5B status.** Section 1 contains the organizer requirements. Sections 2–6 describe our implemented design choices for MCP, subject to future guidance. Section 7 covers REST. The [complete JSON Schemas](mcp-tools.json) and [tool reference](MCP_TOOLS.md) specify the wire format. [Genie chat](CHAT_API.md) is a separate application interface. All chat paths, event shapes and prompt UUIDs are local design choices.
 
 ## 1. Official requirements
 
@@ -58,7 +58,7 @@ Status       = PLACED | ACCEPTED | PREPARING | OUT_FOR_DELIVERY | DELIVERED | CA
 Sort         = rating | price | eta
 EditAction   = add | set | remove | replace
 Limits       = {max_total?:int>=0, exclude_allergens?:Tag[], diet?:Diet,
-                max_eta_minutes?:int>=0}
+                max_eta_minutes?:int>=0, min_spice?:int[0..5], max_spice?:int[0..5]}
 Filters      = {query?:string, dish_name?:string, dish_id?:DishId, veg_only?:boolean,
                 min_price?:int>=0, max_price?:int>=0, ...Limits,
                 min_spice?:int[0..5], max_spice?:int[0..5], limits?:Limits}
@@ -107,7 +107,7 @@ Use the fields of `Filters` inline where indicated. All success objects add `ok:
 
 **Filters.** Match trimmed query text against restaurant or dish names in search and dish names in menus. Restrict results to the profile city. For a different city return `CITY_MISMATCH` so the address can be corrected. Apply diet, allergens, spice, price and ETA together to each candidate dish. Require at least one passing dish per restaurant. `max_price` is an inclusive unit price, `min_rating` is a restaurant rating. Match ETA is the fastest qualifying dish and `min_price` the cheapest qualifying dish, possibly different dishes. Confirm both against the selected line before promising an ETA. No matches returns a successful empty list. Invalid ranges are errors. Explicit `is_open` takes priority over `open_only`. Supply limits inline or in `limits`. The tightest combination wins. Cuisine is case-insensitive text. Use a known catalogue spelling to get matches.
 
-**Constraints.** Optional limits only tighten stored restrictions. Search and menu calls are read-only. Carry request limits into the first write and persist them with the cart through preview and placement. The agent supplies these from the user's request. A caller who omits them still faces every profile rule. A tool cannot infer an unreported verbal constraint in an external client.
+**Constraints.** Optional limits only tighten stored restrictions. Search and menu calls are read-only. Carry request limits into the first write and persist them with the cart through preview and placement. The agent supplies these from the user's request. A caller who omits them still faces every profile rule. A tool cannot infer an unreported verbal constraint in an external client. In Phase 5A the two optional spice bounds in `limits` extend existing inputs so a conversation's spice preference can be enforced at checkout. Omitting them preserves existing behavior. The cart keeps its tightest saved bounds until emptied.
 
 **Edits.** `add` increments, `set` requires an absolute quantity on an existing line, `remove` deletes that line with no quantity, `replace` requires `replace_dish_id` for the old line and uses `dish_id` as the new choice. Preserve old quantity unless supplied. Reject irrelevant arguments, identical replacements, mixed restaurants, and any combined quantity over 99. Validate the proposed whole cart before writing. A failed swap leaves it intact. An optional per-user request UUID deduplicates retries of the same edit. Reject reuse with a different payload. These actions support M4 without introducing a ninth tool. Send only `{"action":"clear"}` to empty the cart explicitly. It accepts no request UUID. REST exposes clear via DELETE.
 
@@ -134,7 +134,7 @@ A domain failure returns an object with `ok:false` and `error:{code:string,messa
 | Missing, invalid or expired bearer | `UNAUTHORIZED` | 401 with bearer challenge |
 | Disallowed origin or insufficient scope | `FORBIDDEN` | 403 |
 | Absent or other user's resource | `NOT_FOUND` | 404 |
-| Diet, allergen or budget failure | `DIET_CONFLICT`, `ALLERGEN_CONFLICT`, `BUDGET_EXCEEDED` | 409 |
+| Diet, allergen, spice or budget failure | `DIET_CONFLICT`, `ALLERGEN_CONFLICT`, `SPICE_CONFLICT`, `BUDGET_EXCEEDED` | 409 |
 | Availability and cart conflicts | `CITY_MISMATCH`, `RESTAURANT_CLOSED`, `ETA_EXCEEDED`, `EMPTY_CART`, `MIXED_RESTAURANTS`, `EDIT_CONFLICT` | 409 |
 | Invalid, foreign, expired, consumed or stale ID | `INVALID_CONFIRMATION`, `PREVIEW_EXPIRED`, `PREVIEW_CHANGED` | 409 |
 | Late cancellation | `CANNOT_CANCEL` | 409 |
@@ -168,7 +168,7 @@ Failures follow section 6. Invalid input returns 422 `INVALID_INPUT`, duplicate 
 
 ### Implemented commerce REST routes
 
-All routes below require a verified member or evaluator bearer. The owner comes from the token. Successful calls return HTTP 200 with `ok:true`. Input validation errors return 422. The future chat route is the only planned row in this table. The [flow guide](COMMERCE_FLOW.md) describes policy, locking and consent.
+All routes below require a verified member or evaluator bearer. The owner comes from the token. Successful calls return HTTP 200 with `ok:true`. Input validation errors return 422. The [flow guide](COMMERCE_FLOW.md) describes policy, locking and consent.
 
 | Method and path | Request → result |
 | --- | --- |
@@ -178,7 +178,7 @@ All routes below require a verified member or evaluator bearer. The owner comes 
 | `POST /api/orders/preview`, `POST /api/orders` | Empty object or optional limits → preview. Approval payload in section 5 → challenge or placed order |
 | `GET /api/orders`, `GET /api/orders/{order_id}` | Own order history or single status → order list or order |
 | `POST /api/orders/{order_id}/cancel` | Owned ID → updated order |
-| Planned `POST /api/chat` | `{conversation_id?:UUID,message:string,event_id:UUID,reply_to_prompt_id?:UUID}` → authenticated SSE stream of text, safe tool summaries, cart, preview, approval prompts, order updates, errors and completion |
+
 
 #### REST field mapping
 
@@ -189,9 +189,13 @@ All routes below require a verified member or evaluator bearer. The owner comes 
 - Tracking returns `order.events` with status and UTC `occurred_at`. History returns `orders` ordered newest first, with `limit` 1–50 (default 20) and `offset`. Reads apply due transitions. A high-value challenge uses HTTP 200 and a distinct `state`.
 - A budget error includes `error.details.total`, `budget` and `difference`. Allergen errors include only conflicting tags. Unknown or foreign resources use 404, invalid approval IDs use 409, and a missing ID or missing `approval:"yes"` uses 422. See [typed schemas](../backend/app/schemas/commerce.py) and the running `/openapi.json` for exact REST fields.
 
-### Future web integration
+### Implemented Genie routes
 
-The web client reuses the same event ID for retries. Approval events must reference the current prompt ID, which is separate from the secret confirmation ID. These fields belong only to the proposed chat route. Map a valid profile to the principal on the server. Profile, commerce and chat require their intended authenticated scopes. Neither raw HTTP nor a second browser tab gets a less restrictive purchase path. Verify the public surfaces with fresh tokens, minimal calls, schema validation, expiry, two users and a real MCP Inspector session before claiming compatibility.
+The [web client](FRONTEND_ARCHITECTURE.md) uses a member bearer. Its REST browsing and direct cart controls share the authenticated Commerce state. Chat shopping and all web checkout approvals use the coordinator. The public prompt adds `profile_version` so the browser can reject a quote after preference edits. The field is additive. Older prompts without this field require a fresh preview in this UI. The configured web origin can now preflight DELETE for existing cart routes.
+
+The browser route `/mcp` is the developer guide on the frontend origin. On the API origin `/mcp` remains the official authenticated Streamable HTTP transport.
+
+Under `/api/chat/conversations`, POST creates, GET lists, GET and PATCH `/{cid}` retrieve and rename, POST `/{cid}/messages` returns JSON, POST `/{cid}/stream` streams the same execution, and GET `/{cid}/orders/{order_id}/stream` tracks status. Authenticate with a member token. Development also accepts evaluator bearers. The [chat contract](CHAT_API.md) covers turn UUIDs, prompt-bound replies, events and failures. The browser sees the displayed quote and public prompt ID. Only the coordinator has access to private checkout proofs within Genie.
 
 ## 8. Proposed walkthrough using v1
 

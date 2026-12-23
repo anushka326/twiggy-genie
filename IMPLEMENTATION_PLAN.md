@@ -1,6 +1,6 @@
 # Implementation plan
 
-Solo schedule in IST for 21–27 December 2026. The participant supplied a deadline of **27 December, 11:59 PM IST**. Aim for a submission-ready build by 6 PM on the 27th. The [matrix](REQUIREMENTS_CHECKLIST.md) is the release checklist. Phases 1–4 are implemented. See [Phase 4 verification](docs/PHASE_4_REPORT.md).
+Solo schedule in IST for 21–27 December 2026. The participant supplied a deadline of **27 December, 11:59 PM IST**. Aim for a submission-ready build by 6 PM on the 27th. The [matrix](REQUIREMENTS_CHECKLIST.md) is the release checklist. Phases 1–5B are implemented. See [Phase 5B verification](docs/PHASE_5B_REPORT.md).
 
 ## Daily targets
 
@@ -10,7 +10,7 @@ Solo schedule in IST for 21–27 December 2026. The participant supplied a deadl
 | 22 Dec | 2 — database, migrations, seed, authentication, profiles and evaluator token | Clean migration, repeatable seed, protected profile and two isolated evaluator users |
 | 23 Dec | 3 — implement search, ETA, safety policy, cart, preview, atomic placement, cancellation and simulator | Commerce tests cover direct unsafe calls, replay and transitions. Build the eval case loader against the same test DB |
 | 24 Dec | 4 — verify the SDK server and real external clients | Complete the menu, cart, consent and order walkthrough. Check unsafe requests and both protocol versions. Provider trials belong to Phase 5 |
-| 25 Dec | 5 — bounded agent, approval coordinator and minimal React UI with streaming, traces, cart and order timeline | A browser session completes a safe order, edit and refusal. Run a small end-to-end evaluation pilot and record failures |
+| 25 Dec | 5B — professional React UI using the verified Phase 5A chat backend | A browser session completes a safe order, edit, refusal, high-value approval and tracking. Verify mobile layout and reconnect |
 | 26 Dec | 6 — finish evaluation harness, run all 40 if quota allows, debug failures, rehearse deployment | At least 25 genuine end-to-end attempts, audited metrics and regression tests. With approval, deploy and retest remote auth and streaming |
 | 27 Dec | 7 — freeze changes, repeat checks, publish approved artifacts and rehearse walkthrough | By noon verify live endpoints and rerun smoke tests. By 6 PM finish README, results and submission review. Keep remaining time for outages |
 
@@ -39,12 +39,21 @@ This is a tight schedule. Keep G1 and the live cart in the core experience. Drop
 3. Published [eight typed tools](docs/MCP_TOOLS.md). Added a real [SDK client](backend/app/mcp/client.py), [loopback tests](backend/tests/test_mcp.py) and an [independent verification script](scripts/verify_mcp.py).
 4. Exercised all tools with the SDK and Inspector. See [results](docs/PHASE_4_REPORT.md) and [reproduction steps](docs/MCP_CLIENT_SETUP.md).
 
-## Phase 5 entry plan
+## Phase 5A implementation record
 
-1. Trial one provider with live discovery and schema conversion. Keep the provider key server-side. Validate requested actions and arguments independently.
-2. Link chat state and redacted traces to the authenticated principal. Clarify ambiguous selections before mutating. Persist the current prompt, snapshot and expiry separately from model context.
-3. Bind each approval to a distinct, fresh authenticated turn. The coordinator alone can call placement through MCP. Handle deadlines, duplicate events and uncertain mutations explicitly.
-4. Stream safe text, tool progress and actual cart or receipt updates. Test malicious catalogue text, refusal paths and a small end-to-end pilot before M6.
+The [Genie walkthrough](docs/AGENT_ARCHITECTURE.md) explains the four completed steps below. The [pilot](docs/PHASE_5A_REPORT.md) records failures and changes. The official evaluation remains separate.
+
+1. Integrated Groq and live schema discovery. The provider key stays on the server. Each proposed action and its arguments pass independent checks.
+2. Applied `0003_chat`. Linked conversation state and redacted traces to the authenticated owner and kept approval proofs outside model context.
+3. Bound each approval to a distinct authenticated turn. Added deadlines, replay protection, single-use checkout and uncertain mutation handling.
+4. Streamed verified text, tool progress and cart or receipt updates. Tested hostile catalogue data and refusals.
+
+## Phase 5B implementation record
+
+1. Added a React and TypeScript SPA with responsive discovery, preference management, conversations, shared cart, order history and MCP developer hub.
+2. Integrated authenticated streaming, structured cards, readable tool activity, separate prompt-bound decisions and server status updates.
+3. Added deterministic tests and an opt-in Playwright development exercise. See [browser evidence](docs/BROWSER_TEST_REPORT.md) for screens, measurements, failed attempts and coverage limits.
+4. Use Phase 6 for official evaluation and review the speed and correctness of real agent runs before prioritising optional features.
 
 ### Accounts and settings
 
@@ -52,8 +61,8 @@ This is a tight schedule. Keep G1 and the live cart in the core experience. Drop
 | --- | --- | --- |
 | Phase 2 | Local PostgreSQL or an authorized Supabase project, separate test DB, private signing secret | `DATABASE_URL`, `TEST_DATABASE_URL` and `JWT_SECRET`. Set issuer, API and MCP audiences and expiry |
 | Phase 4 | Existing credentials and local Inspector | No LLM account required. See [Windows commands](docs/MCP_CLIENT_SETUP.md) |
-| Phase 5 | One selected provider account | Measure live tool calling, latency, quotas and cost before choosing a model |
-| Phase 5 | Stable Node.js LTS with compatible React, Vite, TypeScript and Tailwind versions | Lock frontend dependencies after a clean build. Only the public backend URL belongs in the browser |
+| Phase 5A | Private Groq API key | Configurable native tool calling verified. Usage recorded. Cost remains unknown |
+| Phase 5B | Stable Node.js LTS with compatible React, Vite, TypeScript and Tailwind versions | Lock frontend dependencies after a clean build. Only the public backend URL belongs in the browser |
 | Phase 6 | Existing GitHub account, Vercel, Railway **or** Render, Supabase if hosted | Confirm source visibility, HTTPS URLs, allowed origin, database connection, secret storage and streaming behavior after approval |
 
 Keep the tested dependency set pinned. Run `pip check`, SDK and Inspector interoperability checks when upgrading. Keep tokens out of walkthroughs, issue reports, public configuration and screenshots.

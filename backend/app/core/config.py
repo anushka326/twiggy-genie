@@ -50,6 +50,24 @@ class Settings(BaseSettings):
     travel_speed_kmh: int = Field(default=20, gt=0, le=150)
     confirmation_ttl_seconds: int = Field(default=300, ge=1, le=3600)
     simulator_seconds: tuple[int, int, int, int] = (30, 60, 120, 180)
+    llm_provider: Literal["groq"] = "groq"
+    groq_api_key: SecretStr | None = None
+    groq_model: str = Field("openai/gpt-oss-120b", max_length=120,
+                            validation_alias=AliasChoices("GROQ_MODEL", "LLM_MODEL"))
+    mcp_server_url: str = Field("http://127.0.0.1:8000/mcp",
+                                validation_alias=AliasChoices("MCP_SERVER_URL", "MCP_URL"))
+    agent_max_tool_calls: int = Field(10, ge=1, le=20)
+    agent_max_iterations: int = Field(6, ge=1, le=12,
+                                      validation_alias=AliasChoices("AGENT_MAX_ITERATIONS", "AGENT_MAX_ROUNDS"))
+    agent_request_timeout: float = Field(90, gt=0, le=240,
+                                         validation_alias=AliasChoices("AGENT_REQUEST_TIMEOUT", "AGENT_TIMEOUT_SECONDS"))
+    agent_max_context_messages: int = Field(12, ge=2, le=40)
+    agent_tool_timeout: float = Field(35, gt=0, le=120)
+    agent_tracking_seconds: int = Field(200, ge=1, le=300)
+
+    @property
+    def agent_origin(self):
+        return self.mcp_server_url.removesuffix("/mcp")
 
     @property
     def origins(self) -> list[str]:
@@ -64,6 +82,9 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_boundaries(self):
+        from app.mcp.client import endpoint
+        if endpoint(self.agent_origin) != self.mcp_server_url:
+            raise ValueError("Use the exact trusted MCP URL ending in /mcp")
         if any(b <= a for a, b in zip((0, *self.simulator_seconds), self.simulator_seconds)):
             raise ValueError("Order transition times must be positive and increasing")
         if self.jwt_api_audience == self.jwt_mcp_audience:
