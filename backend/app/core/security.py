@@ -1,4 +1,4 @@
-"""Token authentication shared by REST and the future MCP adapter."""
+"""Token authentication shared by REST and MCP."""
 import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID

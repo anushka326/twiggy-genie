@@ -44,6 +44,9 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("ACCESS_TOKEN_TTL_MINUTES", "ACCESS_TOKEN_EXPIRE_MINUTES"),
     )
     allowed_web_origin: str = "http://localhost:5173"
+    mcp_allowed_hosts: list[str] = [
+        "localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*", "[::1]", "[::1]:*",
+    ]
     travel_speed_kmh: int = Field(default=20, gt=0, le=150)
     confirmation_ttl_seconds: int = Field(default=300, ge=1, le=3600)
     simulator_seconds: tuple[int, int, int, int] = (30, 60, 120, 180)
@@ -65,6 +68,10 @@ class Settings(BaseSettings):
             raise ValueError("Order transition times must be positive and increasing")
         if self.jwt_api_audience == self.jwt_mcp_audience:
             raise ValueError("Token audiences must differ")
+        if not self.mcp_allowed_hosts or any(
+            not host or "*" in host.removesuffix(":*") or "/" in host for host in self.mcp_allowed_hosts
+        ):
+            raise ValueError("List explicit MCP host names with optional ports")
         if any(not s.startswith(("http://", "https://")) or "*" in s for s in self.origins):
             raise ValueError("Provide explicit web origins")
         if self.test_database_url:

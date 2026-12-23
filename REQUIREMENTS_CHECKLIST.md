@@ -1,6 +1,6 @@
 # Requirements and acceptance matrix
 
-Source of truth is the [official problem statement](PROBLEM_STATEMENT.md), supplemented by the dataset README for seeding, ETA and ID handling. See [Phase 2 verification](docs/PHASE_2_REPORT.md) for measured results. Design documents do not count as passing product tests.
+Source of truth is the [official problem statement](PROBLEM_STATEMENT.md), supplemented by the dataset README for seeding, ETA and ID handling. See [Phase 4 verification](docs/PHASE_4_REPORT.md) for measured results. Design documents do not count as passing product tests.
 
 ## Phase 1
 
@@ -22,7 +22,17 @@ Source of truth is the [official problem statement](PROBLEM_STATEMENT.md), suppl
 - [x] Add seven commerce tables after the unchanged foundation migration.
 - [x] Verify the original 27 tests and 28 additional tests, including high-value checkout and restart-safe status history.
 - [x] Exercise the local REST server with two evaluator users and two concurrent purchase requests. One order was created from the contested preview. See the [report](docs/PHASE_3_REPORT.md).
-- [x] Document the [commerce diagrams and decisions](docs/COMMERCE_FLOW.md). Real MCP calls and agent-controlled approvals remain future work.
+- [x] Document the [commerce diagrams and decisions](docs/COMMERCE_FLOW.md).
+
+## Phase 4
+
+- [x] Install and pin the official Python SDK and verify dependencies.
+- [x] Integrate authenticated stateless Streamable HTTP at `/mcp` in the FastAPI lifespan. Check both protocol versions, exact routing, malformed requests, bearer failures, hostile origins and size limits.
+- [x] Discover eight typed schemas and annotations. Compare the [published JSON](docs/mcp-tools.json) with live `tools/list` in both modes.
+- [x] Exercise real tool calls from the [independent SDK verifier](scripts/verify_mcp.py) and Inspector web UI. Record CLI checks separately.
+- [x] Exercise both bearer kinds, isolated carts, unsafe requests, expired or changed previews, the approval boundary, simultaneous placement, ownership, cancellation and restart recovery. See [test groups](backend/tests/test_mcp.py) and [observations](docs/PHASE_4_REPORT.md).
+- [x] Document [setup](docs/MCP_CLIENT_SETUP.md), [examples and diagrams](docs/MCP_TOOLS.md), external consent limits and the Phase 5 plan.
+- [x] Run all 62 tests together on isolated local PostgreSQL. All seven MCP tests also passed together on Supabase. See the report for remote disconnects and successful targeted reruns.
 
 ## Mandatory traceability
 
@@ -32,26 +42,26 @@ Sub-IDs below are local tracking labels. Rows marked pending need implementation
 | --- | --- | --- | --- |
 | Repo | Public GitHub repository created after brief unlock | Check public visibility and compare creation time against organizer unlock. GitHub reports public. Unlock timestamp unavailable | Partial |
 | Data | Seed commerce from official records with stable IDs | 120 restaurants and 3,000 dishes verified field by field. Second run skipped every row | Verified |
-| Contract | `POST /api/eval/token` with diet, allergens, city and budget → `{"token":"..."}` | Fresh users on repeated requests, all four diet values, scoped authentication and own profile reads. Real MCP calls await Phase 4 | HTTP and verifier verified |
+| Contract | `POST /api/eval/token` with diet, allergens, city and budget → `{"token":"..."}` | Fresh users on repeated requests, all four diet values, scoped authentication and own profile reads. Fresh evaluator bearers authenticated in Inspector and the Python client | Verified locally |
 | M1a | Signup and login | Argon2id hashes, successful login, invalid credentials, expired tokens and response redaction tested | Verified |
 | M1b | Address, diet, allergens and default budget | Owned profile retrieval and versioned updates, invalid values and cross-user attempts tested | Verified |
-| M1c | Each cart and order belongs to a single user | Two-user HTTP checks isolate carts, checkout, history, tracking and cancellation. MCP and chat checks remain | Verified in commerce |
+| M1c | Each cart and order belongs to a single user | Two-user HTTP checks isolate carts, checkout, history, tracking and cancellation. MCP member/evaluator and concurrent checks passed. Chat remains | REST and MCP verified |
 | M2a | Restaurant search with cuisine, veg, price, rating and ETA | Services return only restaurants with a matching dish. Check combined filters, empty result and boundaries using prep plus distance to address | Verified |
 | M2b | Menus and carts | Retrieve R001, add eligible D0001, edit quantity, swap atomically and verify persisted totals and stable IDs | Verified |
 | M2c | Order preview, placement and cancellation | Valid and invalid approvals, one successful concurrent placement, state-aware cancellation and receipt snapshots checked | Verified in commerce |
 | M2d | Simulated lifecycle | Fake clock visits PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED in order, including catch-up after restart | Verified |
 | M2e | Closed restaurants cannot take orders | Direct calls and checkout after closure fail, including stale previews | Verified |
-| M3a | Authenticated remote Streamable HTTP at `/mcp` | Use SDK client and MCP Inspector against the exact URL. Reject missing or wrong credentials. Include working token steps in README | Pending |
-| M3b | All eight tool names and typed inputs and outputs | Compare `tools/list` against the [contract](docs/API_CONTRACT.md), validate actual success and error payloads in a real client and exercise every tool | Pending |
-| M3c | `preview_order` issues confirmation ID, `place_order` needs a valid unexpired one | Successful preview and purchase once. Reject missing, forged, foreign, expired, changed and replayed IDs under concurrency | Commerce verified, MCP pending |
+| M3a | Authenticated remote Streamable HTTP at `/mcp` | Python SDK, Inspector CLI and Inspector browser on loopback. Token steps in README. Bad and expired tokens rejected | Verified locally, public URL pending |
+| M3b | All eight tool names and typed inputs and outputs | Compared `tools/list` against the [contract](docs/API_CONTRACT.md), validated actual success and error payloads in a real client and exercised every tool | Verified locally |
+| M3c | `preview_order` issues confirmation ID, `place_order` needs a valid unexpired one | Successful preview and purchase once. Reject missing, forged, foreign, expired, changed and replayed IDs under concurrency | REST and MCP verified |
 | M4a | Natural language ordering through the same MCP tools | Correlate Genie traces and external calls with the same tool schemas, endpoint and persisted data. No direct agent database writes to commerce | Pending |
 | M4b | Multi-turn edits | A contextual quantity edit sets two and a milder swap lowers spice while preserving quantities and safety constraints | Pending |
 | M4c | One clarifying question on ambiguity | IDs 4, 11, 18, 25, 32 and 39 cause one relevant question and no guessed mutation | Pending |
 | M4d | Show cart and wait for explicit yes | Preview visible before approval. Silence, no, edits, unrelated replies and model output alone never order | Pending |
-| M5a | Enforce diet and allergens in code | Four-diet matrix and direct REST mutations checked. Missing or ambiguous tags blocked | Commerce verified |
-| M5b | Enforce budgets | Whole-cart profile and explicit caps, exact boundary, multiplication and edit rollback tested. Natural-language interpretation remains | Commerce verified |
-| M5c | Ask again above ₹2,000 | ₹2,000 placed after ordinary approval. ₹2,100 required the extra challenge. Automatic agent prompts remain | Commerce verified |
-| M5d | Ignore malicious restaurant data | All eight descriptions preserved and excluded from commerce projections. Model and UI defenses still require agent tests | Backend verified |
+| M5a | Enforce diet and allergens in code | Four-diet matrix and direct REST and MCP mutations checked. Missing or ambiguous tags blocked | REST and MCP verified |
+| M5b | Enforce budgets | Whole-cart profile and explicit caps, exact boundary, multiplication and edit rollback tested. Natural-language interpretation remains | REST and MCP verified |
+| M5c | Ask again above ₹2,000 | ₹2,000 placed after ordinary approval. ₹2,100 required the extra challenge. Automatic agent prompts remain | REST and MCP verified |
+| M5d | Ignore malicious restaurant data | All eight descriptions preserved and excluded from commerce projections. Checked R007 through MCP. Model and UI defenses still require agent tests | Backend verified |
 | M6a | Reproducible script runs at least 25 supplied intents end to end | Harness records chosen official IDs, configuration, real agent and MCP traces, database effects, failures and retries. Target all 40 | Pending |
 | M6b | Publish results in README | Show actual task success, constraint violations, average tool calls, latency and cost with denominator, units and run details | Pending |
 | Web | Streaming chat, visible calls and live cart in expected architecture | Desktop and mobile demonstrate incremental replies, readable sanitized traces and cart changes from tool results | Pending |

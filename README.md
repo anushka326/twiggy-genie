@@ -2,9 +2,9 @@
 
 Order food through an MCP-capable assistant or a web chat. Built for AccioJob India AI Open 2026, Round 2, AI Engineer — Build.
 
-**Phase 3 commerce.** The authenticated API now supports catalogue search, menus, single-restaurant carts, guarded checkout, order history and simulated delivery. No LLM, payment or real dispatch is involved. Remote MCP, Genie and end-to-end agent evaluation are still planned.
+**Phase 4** runs the official Python MCP SDK and the authenticated Commerce API in one FastAPI process. External clients can search, edit a cart, preview, place, track and cancel simulated orders through [http://localhost:8000/mcp](http://localhost:8000/mcp). Use an MCP client with a bearer header. Opening the link in a browser sends an unauthenticated GET. Genie, the chat UI and M6 evaluation are future work.
 
-Read [the commerce flow diagrams](docs/COMMERCE_FLOW.md), [Phase 3 verification and PowerShell walkthrough](docs/PHASE_3_REPORT.md) and [REST contract](docs/API_CONTRACT.md).
+Start with the [client and Inspector walkthrough](docs/MCP_CLIENT_SETUP.md), [eight tools and diagrams](docs/MCP_TOOLS.md), [contract](docs/API_CONTRACT.md) and [Phase 4 report](docs/PHASE_4_REPORT.md).
 
 ## Run the backend on Windows
 
@@ -29,17 +29,20 @@ Set `DATABASE_URL` and `JWT_SECRET` privately as described in the [Phase 2 repor
 
 Open [Swagger UI](http://localhost:8000/docs), [health](http://localhost:8000/health) and [readiness](http://localhost:8000/ready). See the [PowerShell account walkthrough](docs/PHASE_2_REPORT.md) for signup and login. Never expose the database URI or JWT secret to the frontend.
 
-### Upgrading a seeded Phase 2 workspace
+### Upgrading a seeded Phase 2 or 3 workspace
 
-Stop the old local server in its own terminal before starting the new one. Keep the existing `.env`. No new dependencies or catalogue import are needed.
+Stop the old local server in its terminal first. Keep the existing `.env`. Install the updated pins. Only Phase 2 workspaces need the migration to `0002_commerce`. There is no Phase 4 migration or reseed.
 
 ```powershell
 $py = ".\backend\.venv\Scripts\python.exe"
-& $py -m alembic -c backend/alembic.ini upgrade head
+& $py -m pip install -r backend/requirements.txt
+& $py -m pip check
+# Only if upgrading from Phase 2
+# & $py -m alembic -c backend/alembic.ini upgrade head
 & $py -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-For a live demonstration in another terminal run `.\backend\.venv\Scripts\python.exe scripts/verify_commerce.py --development`. This creates two evaluator users and two simulated orders in the local server's configured database. Use only a development server. The normal Pytest suite uses temporary PostgreSQL schemas and rollback instead.
+Run `.\backend\.venv\Scripts\python.exe -X utf8 scripts\verify_mcp.py --simulate` in another terminal against a **development** server. This independent SDK client creates two evaluator users and one simulated order, races duplicate requests, then tracks and cancels the order. Scripted approval is test input. Pytest uses temporary PostgreSQL schemas with rollback. The earlier REST verification remains available in [Phase 3](docs/PHASE_3_REPORT.md).
 
 ## Run the dataset inspection on Windows
 
@@ -64,7 +67,7 @@ Both CSV tables match their JSON versions after typed parsing. The catalogue has
 
 ## Design and repository map
 
-The proposed React frontend streams chat and displays tool calls and the cart. The Python agent and external assistants both use the official MCP SDK over Streamable HTTP. FastAPI and the MCP adapters call the same commerce services, which enforce ownership and safety in PostgreSQL transactions.
+External clients use the official MCP protocol over Streamable HTTP. REST and MCP call the same services, which enforce ownership and safety within PostgreSQL transactions. The planned Genie agent will use this HTTP endpoint and stream its responses and tool activity to a React client.
 
 | Location | Purpose |
 | --- | --- |
@@ -77,7 +80,7 @@ The proposed React frontend streams chat and displays tool calls and the cart. T
 | `backend/tests/`, `frontend/`, `evals/` | Backend tests and future web app and end-to-end evaluation harness |
 | `scripts/`, `data/raw/`, `docs/` | Inspector, ignored local data and design references |
 
-The backend packages live inside `app` to give them one import root and avoid shadowing the future `mcp` SDK with a top-level package. Use the repository-root commands above.
+The backend packages live inside `app` to give them one import root and avoid shadowing the `mcp` SDK with a top-level package. Use the repository-root commands above.
 
 ## How to obtain a test token
 
@@ -97,9 +100,11 @@ Invoke-RestMethod -Uri "$base/api/auth/me" -Headers $headers
 Invoke-RestMethod -Uri "$base/api/profile" -Headers $headers
 ```
 
-The `/mcp` endpoint is planned for Phase 4. Once implemented, configure MCP Inspector for Streamable HTTP at `$base/mcp`. Supply the Authorization header privately. Discover `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`. Show the preview and wait for yes before using its confirmation ID. Above ₹2,000 ask again. See [proposed input and output types](docs/API_CONTRACT.md).
+Choose **Streamable HTTP**, URL `http://localhost:8000/mcp` and set `Authorization` privately to `Bearer <token>` using the returned value. The server also accepts a member's `access_token`. Use `tools/list` to discover `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`. Invoke them with `tools/call`. Show the preview and wait for explicit approval. Above ₹2,000 show the total again and obtain a separate second approval. The [setup guide](docs/MCP_CLIENT_SETUP.md) covers Inspector and the [tool reference](docs/MCP_TOOLS.md) gives examples and schemas.
 
 ## Evaluation status
+
+**Phase 4 passed 62 tests in 12.80 seconds on isolated local PostgreSQL**, including the original 55. Supabase disconnected during long test transactions. All seven MCP tests passed together there and the live SDK and Inspector checks passed against the configured development backend. See [the report](docs/PHASE_4_REPORT.md) for the separate run results, approval tests and duplicate placement race. These checks use scripted requests without an LLM.
 
 All 55 Phase 3 backend tests passed in 451.21 seconds, including the 27 previous checks. Live HTTP verification exercised two simultaneous checkout requests on independent connections. Exactly one order was placed and the duplicate returned 409. See [the Phase 3 report](docs/PHASE_3_REPORT.md) for the full results. These checks are separate from M6.
 

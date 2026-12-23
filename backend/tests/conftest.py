@@ -64,8 +64,10 @@ def records():
     return load_records()
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="module")
 def seeded(settings, records):
+    # Bound the lifetime of the open rollback transaction on remote PostgreSQL.
+    # A lost connection in one module cannot poison the following modules.
     with temporary_schema(settings) as db:
         report = seed(db, records)
         yield db, report

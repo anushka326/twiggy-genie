@@ -15,12 +15,14 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException
+from starlette.routing import Route
 
 from app.api.accounts import router
 from app.api.commerce import router as commerce_router
 from app.core.config import Settings, load_settings
 from app.core.database import build_engine, get_session
 from app.core.errors import ApiError
+from app.mcp.server import PATH, CommerceMCP
 from app.models.foundation import Dish, Restaurant, User, Profile
 from app.models.commerce import Cart, CartItem, CartRequest, Confirmation, Order, OrderItem, OrderEvent
 
@@ -42,14 +44,14 @@ def error(status: int, code: str, message: str, field: str | None = None,
 
 class RateLimit:
     """Bounded per-process protection for the prototype. Called on the event loop."""
-    limits = {"/api/auth/login": 30, "/api/auth/signup": 20, "/api/eval/token": 120}
+    limits = {"/api/auth/login": 30, "/api/auth/signup": 20, "/api/eval/token": 120, PATH: 240}
 
     def __init__(self):
         self.windows = OrderedDict()
 
     def exceeded(self, request: Request) -> bool:
         path = request.url.path
-        if request.method != "POST" or path not in self.limits:
+        if path not in self.limits or (path != PATH and request.method != "POST"):
             return False
         now = monotonic()
         key = (request.client.host if request.client else "local", path)
@@ -68,11 +70,14 @@ def create_app(settings: Settings | None = None, engine: Engine | Connection | N
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        yield
-        if engine is None:
-            app.state.engine.dispose()
+        try:
+            async with mcp.lifespan():
+                yield
+        finally:
+            if engine is None:
+                app.state.engine.dispose()
 
-    app = FastAPI(title="Twiggy Commerce API", version="0.3.0", lifespan=lifespan)
+    app = FastAPI(title="Twiggy Commerce API", version="0.4.0", lifespan=lifespan)
     app.state.settings = config
     app.state.engine = engine if engine is not None else build_engine(config.database_url)
 
@@ -143,4 +148,7 @@ def create_app(settings: Settings | None = None, engine: Engine | Connection | N
 
     app.include_router(router)
     app.include_router(commerce_router)
+    # An ASGI route passes the original path to the SDK, with no mount redirect.
+    mcp = CommerceMCP(config, app.state.engine)
+    app.router.routes.append(Route(PATH, endpoint=mcp, name="mcp"))
     return app

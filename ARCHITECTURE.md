@@ -1,6 +1,6 @@
 # Twiggy Genie architecture
 
-The [brief](PROBLEM_STATEMENT.md) fixes the three systems and their shared tool contract. Phases 2 and 3 implement the account, catalogue and commerce REST APIs, shared bearer verifier, PostgreSQL and deterministic checkout rules. The diagram below includes the future MCP and Genie components. See the [implemented commerce diagrams](docs/COMMERCE_FLOW.md), [API contract](docs/API_CONTRACT.md) and [Phase 3 results](docs/PHASE_3_REPORT.md).
+The [brief](PROBLEM_STATEMENT.md) defines three cooperating systems. Commerce and the external MCP interface are running locally. The diagram includes the planned Genie client. See the [five MCP walkthrough diagrams](docs/MCP_TOOLS.md), [commerce flow](docs/COMMERCE_FLOW.md), [API contract](docs/API_CONTRACT.md) and [Phase 4 results](docs/PHASE_4_REPORT.md).
 
 ## One purchase path
 
@@ -17,13 +17,15 @@ flowchart LR
     Simulator[Status simulator] --> Commerce
 ```
 
-Use a React, Vite, TypeScript and Tailwind frontend. Add shadcn/ui components selectively for accessible forms and dialogs. One Python deployment hosts FastAPI, the [official MCP SDK](https://github.com/modelcontextprotocol/python-sdk) endpoint and the chat orchestrator as separate modules. This minimizes deployment work and gives REST and MCP a single transactional commerce layer. Each MCP handler delegates to that layer. No extra HTTP hop is needed inside commerce.
+FastAPI routes REST as before. An exact ASGI route forwards `/mcp` to the [official Python SDK](https://github.com/modelcontextprotocol/python-sdk). The parent lifespan enters the SDK session manager before serving requests and exits it before disposing the database engine. Stateless JSON responses avoid server affinity and session reattachment. Each request authenticates, then the SDK handles the protocol and dispatches to Commerce in a worker thread. REST and MCP both use the same transaction code.
 
-Genie itself opens a real MCP client connection to the configured `/mcp` endpoint for every ordering operation, including edits and tracking. Keep the client async to avoid blocking the server while it handles its own requests. Authenticate the user on chat entry and issue a narrowly scoped MCP bearer for the same subject on the server. External clients receive their own bearer. Never pass either token to the LLM. No browser database access, duplicate agent shopping logic or alternate checkout path.
+The proposed web client uses React, Vite, TypeScript and Tailwind with accessible forms and dialogs. The chat coordinator can run alongside the two existing interfaces.
+
+Genie will use [the asynchronous client](backend/app/mcp/client.py). Supply a trusted server base URL and credentials for the verified chat user on the server. Discover tools via `tools/list` and adapt the live schemas to the chosen provider. Keep private identifiers in server state. The coordinator will allow placement only after distinct authenticated approval events. Use one client per identity with response caching off. Never put a bearer in the model context or use model-supplied destinations.
 
 ## Data model
 
-PostgreSQL is hosted on Supabase for development. Alembic revision `0001_foundation` owns the first four tables below in the private `twiggy` schema. Revision `0002_commerce` adds the next seven tables, through `order_events`. Conversation data remains planned for Phase 5. SQLAlchemy 2 uses synchronous Psycopg 3 sessions scoped to each request. FastAPI runs the synchronous handlers in its worker pool, keeping the transaction boundaries straightforward. Future async MCP adapters must offload synchronous database work. Pydantic 2 validates API inputs and outputs. Account times use timezone-aware `timestamptz` with UTC timestamps, prices and budgets are integer INR, and new application identities are UUIDs. Preserve source IDs and restrict deletion of referenced catalogue records.
+PostgreSQL is hosted on Supabase for development. Alembic revision `0001_foundation` owns the first four tables below in the private `twiggy` schema. Revision `0002_commerce` adds the next seven tables, through `order_events`. Conversation data remains planned for Phase 5. SQLAlchemy 2 uses synchronous Psycopg 3 sessions scoped to each request. FastAPI runs the synchronous handlers in its worker pool, keeping the transaction boundaries straightforward. MCP runs authentication and tool execution in separate short-lived SQLAlchemy sessions via AnyIO workers. Neither session spans the time the user spends considering a preview. Pydantic 2 validates API inputs and outputs. Account times use timezone-aware `timestamptz` with UTC timestamps, prices and budgets are integer INR, and new application identities are UUIDs. Preserve source IDs and restrict deletion of referenced catalogue records.
 
 Member signup inserts a user and profile in one transaction. Only the verified JWT subject selects the profile. Member writes lock the profile and increase its version so later previews can reject stale information. The evaluator route always inserts a fresh expiring account using the supplied profile and mean coordinates of all 20 restaurants in its city. Its bearer has MCP purpose. Identity reads and commerce accept this bearer. Only members can edit their profiles. See [account endpoints](docs/API_CONTRACT.md).
 

@@ -1,6 +1,6 @@
 # Commerce and MCP contracts
 
-**Phase 3 status.** Section 1 is the organizer contract. Sections 2–6 describe the proposed MCP mapping, with REST differences in section 7. Commerce, account REST routes and their underlying services are implemented. Remote MCP and Genie remain future phases.
+**Phase 4 status.** Section 1 contains the organizer requirements. Sections 2–6 describe our implemented design choices for MCP, subject to future guidance. Section 7 covers REST. The [complete JSON Schemas](mcp-tools.json) and [tool reference](MCP_TOOLS.md) specify the wire format. Genie is planned.
 
 ## 1. Official requirements
 
@@ -35,14 +35,14 @@ There are no official argument spellings, output property names for the tools, H
 
 ## 2. Proposed transport and validation
 
-- Serve the exact paths without a redirect, a second `/mcp` prefix or a browser cookie requirement. Use the [official Python SDK](https://github.com/modelcontextprotocol/python-sdk) for [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), protocol version handling, discovery and tool calls. Accept clients using JSON or SSE as supported by the SDK. Do not require a custom chat session or UI to use MCP.
+- Serve `/mcp` directly with the [official Python SDK](https://github.com/modelcontextprotocol/python-sdk) 2.4.0 over [Streamable HTTP](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http). The server is stateless and returns JSON for requests. Clients should offer both `application/json` and `text/event-stream`. Use POST. Authenticated GET and DELETE have no stream or retained session to manage and return 405. The [setup guide](MCP_CLIENT_SETUP.md) covers both tested protocol versions.
 - The token route accepts JSON directly, without signup, address, API key or prior login. Return HTTP 200 and only `token` on success. Validate exact diet, supported city, known allergen strings and positive integer INR budget. Reject malformed data with 422. Deduplicate recognized allergens. Never drop an unknown restriction silently. For city-only evaluator profiles use a clearly labelled approximate destination as described in [architecture](../ARCHITECTURE.md). The evaluation harness supplies missing sample budgets itself.
 - Authenticate each MCP request before dispatch. Only the verified subject supplies identity. No `user_id`, client-computed prices or profile overrides in tool inputs. Emit JSON Schema from shared Pydantic models and validate both directions. Publish `inputSchema` and `outputSchema` via `tools/list`. Follow the [MCP tools specification](https://modelcontextprotocol.io/specification/latest/server/tools) for `tools/call` and `structuredContent`. Include a matching JSON text rendering for clients that consume text. Remove sensitive values from logs and agent context before forwarding anything.
 - Each input is an object, even `{}`. Unlisted parameters are rejected to catch typos and unsafe overrides. Only plain JSON types cross the wire. Keep changes to wire names in the adapter and contract tests so later organizer guidance can replace proposals without changing business rules.
 
 ## 3. Proposed types
 
-The notation below defines object fields. A `?` suffix means the field may be omitted. `null` is allowed only where shown. `int` means a strict integer, `number` includes decimals, `[]` denotes a list. Money is integer INR and durations are whole minutes. Timestamps are UTC RFC 3339 strings. IDs are strings.
+The following shorthand highlights the common fields. The [schema export](mcp-tools.json) includes every property, required list, default, null variant, pattern, bound and result branch. `?` means optional. Money is whole INR, durations are minutes, timestamps are UTC RFC 3339 and IDs are strings. Inputs must be JSON objects. Omit unused fields. Pydantic also enforces cross-field conditions in section 4.
 
 ```text
 RestaurantId = string matching ^R[0-9]{3}$
@@ -55,10 +55,12 @@ Tag          = dairy | egg | gluten | peanut | shellfish | soy | tree_nut
 Cuisine      = Biryani | Chinese | Desserts | Healthy | North Indian |
                Seafood | South Indian | Street Food
 Status       = PLACED | ACCEPTED | PREPARING | OUT_FOR_DELIVERY | DELIVERED | CANCELLED
-CartAction   = add | set | remove | replace
+Sort         = rating | price | eta
+EditAction   = add | set | remove | replace
 Limits       = {max_total?:int>=0, exclude_allergens?:Tag[], diet?:Diet,
                 max_eta_minutes?:int>=0}
-Filters      = {query?:string, veg_only?:boolean, max_price?:int>=0,
+Filters      = {query?:string, dish_name?:string, dish_id?:DishId, veg_only?:boolean,
+                min_price?:int>=0, max_price?:int>=0, ...Limits,
                 min_spice?:int[0..5], max_spice?:int[0..5], limits?:Limits}
 Restaurant   = {id:RestaurantId, name:string, city:City, cuisine:Cuisine,
                 rating:number[0..5], price_band:int[1..4], open_hours:string,
@@ -66,20 +68,22 @@ Restaurant   = {id:RestaurantId, name:string, city:City, cuisine:Cuisine,
 Dish         = {id:DishId, restaurant_id:RestaurantId, name:string,
                 veg_type:veg|egg|nonveg, jain_friendly:boolean, spice_level:int[0..5],
                 allergens:Tag[], price:int>0, prep_minutes:int>0, rating:number[0..5],
-                eta_minutes:int>=0}
+                distance_km:number, travel_minutes:int>=0, eta_minutes:int>=0, estimated:true}
 Match        = {restaurant:Restaurant, min_price:int>0, eta_minutes:int>=0,
-                matching_dishes:int>0}
+                matching_dishes:int>0, example_dish:Dish}
 Line         = {dish_id:DishId, name:string, quantity:int>0, unit_price:int>0,
                 subtotal:int>0, veg_type:veg|egg|nonveg, jain_friendly:boolean,
                 allergens:Tag[]}
 Cart         = {version:int>=0, restaurant_id:RestaurantId|null, items:Line[],
-                total:int>=0, eta_minutes:int|null, limits:Limits, city:City,
-                approximate_location:boolean}
-Preview      = {cart:Cart, destination_summary:string, confirmation_id:Secret,
+                subtotal:int>=0, total:int>=0, eta_minutes:int|null, limits:Limits, city:City,
+                estimate:Estimate|null, approximate_location:boolean, blocked_by:string|null}
+Estimate     = {distance_km:number, travel_minutes:int, prep_minutes:int, eta_minutes:int, estimated:true}
+Preview      = {cart:Cart, restaurant:Restaurant, guardrails_passed:true,
+                destination_summary:string, confirmation_id:Secret,
                 expires_at:timestamp, requires_additional_confirmation:boolean}
 Order        = {order_id:OrderId, restaurant_id:RestaurantId, items:Line[],
                 total:int>0, status:Status, placed_at:timestamp, updated_at:timestamp,
-                eta_minutes:int>=0, can_cancel:boolean}
+                eta_minutes:int>=0, can_cancel:boolean, events:[{status:Status, occurred_at:timestamp}]}
 Challenge    = {state:"additional_confirmation_required", total:int>2000,
                 additional_confirmation_id:Secret, expires_at:timestamp, message:string}
 ```
@@ -92,20 +96,20 @@ Use the fields of `Filters` inline where indicated. All success objects add `ok:
 
 | Tool | Input object | Success fields | Behavior |
 | --- | --- | --- | --- |
-| `search_restaurants` | `{...Filters, city?:City, cuisine?:Cuisine, min_rating?:number[0..5], open_only?:boolean, limit?:int[1..20], offset?:int>=0}` | `{restaurants:Match[], total_matches:int>=0, approximate_location:boolean}` | Default to profile city, open only, limit 10, offset 0. Rank eligible restaurants by rating descending then ID |
+| `search_restaurants` | `{...Filters, city?:City, cuisine?:string, restaurant_name?:string, sort?:Sort, is_open?:boolean, min_rating?:number[0..5], open_only?:boolean, limit?:int[1..20], offset?:int>=0}` | `{restaurants:Match[], total_matches:int>=0, approximate_location:boolean}` | Default to profile city, open only, limit 10, offset 0. Rank eligible restaurants by rating descending then ID |
 | `get_menu` | `{restaurant_id:RestaurantId, ...Filters}` | `{restaurant:Restaurant, dishes:Dish[], approximate_location:boolean}` | Return compatible dishes by ID. A closed listing can be inspected with its flag, never ordered |
-| `add_to_cart` | `{dish_id:DishId, quantity?:int[1..99], action?:CartAction, replace_dish_id?:DishId, limits?:Limits, request_id?:UUID}` | `{cart:Cart}` | Default add one. Derive restaurant and price from the dish. Return the complete updated cart |
+| `add_to_cart` | `{dish_id:DishId, quantity?:int[1..99], action?:EditAction, replace_dish_id?:DishId, limits?:Limits, request_id?:UUID}` or `{"action":"clear"}` | `{cart:Cart}` | Default add one. Derive restaurant and price from the dish. Return the complete updated cart |
 | `view_cart` | `{}` | `{cart:Cart}` | An empty cart has no restaurant or ETA, zero total and an empty item array |
 | `preview_order` | `{limits?:Limits}` | `Preview` | Revalidate current cart, persist the snapshot and issue a short-lived ID. No order yet |
 | `place_order` | `{confirmation_id:Secret, approval:"yes", additional_confirmation_id?:Secret}` | `{state:"placed", order:Order, order_id:OrderId}` or `Challenge` | Submit an explicit affirmative decision each time. Only a placed result represents a purchase |
 | `track_order` | `{order_id:OrderId}` | `{order:Order}` | Resolve due status changes before returning the owned order |
 | `cancel_order` | `{order_id:OrderId}` | `{order:Order}` | Atomically cancel while still PLACED or ACCEPTED. Repeating cancellation returns the cancelled order |
 
-**Filters.** Match trimmed query text against restaurant or dish names in search and dish names in menus. Restrict results to the profile city. For a different city return `CITY_MISMATCH` so the address can be corrected. Apply diet, allergens, spice, price and ETA together to each candidate dish. Require at least one passing dish per restaurant. `max_price` is an inclusive unit price, `min_rating` is a restaurant rating. Match ETA is the fastest qualifying dish and `min_price` the cheapest qualifying dish, possibly different dishes. Confirm both against the selected line before promising an ETA. No matches returns a successful empty list. Invalid ranges are errors.
+**Filters.** Match trimmed query text against restaurant or dish names in search and dish names in menus. Restrict results to the profile city. For a different city return `CITY_MISMATCH` so the address can be corrected. Apply diet, allergens, spice, price and ETA together to each candidate dish. Require at least one passing dish per restaurant. `max_price` is an inclusive unit price, `min_rating` is a restaurant rating. Match ETA is the fastest qualifying dish and `min_price` the cheapest qualifying dish, possibly different dishes. Confirm both against the selected line before promising an ETA. No matches returns a successful empty list. Invalid ranges are errors. Explicit `is_open` takes priority over `open_only`. Supply limits inline or in `limits`. The tightest combination wins. Cuisine is case-insensitive text. Use a known catalogue spelling to get matches.
 
 **Constraints.** Optional limits only tighten stored restrictions. Search and menu calls are read-only. Carry request limits into the first write and persist them with the cart through preview and placement. The agent supplies these from the user's request. A caller who omits them still faces every profile rule. A tool cannot infer an unreported verbal constraint in an external client.
 
-**Edits.** `add` increments, `set` requires an absolute quantity on an existing line, `remove` deletes that line with no quantity, `replace` requires `replace_dish_id` for the old line and uses `dish_id` as the new choice. Preserve old quantity unless supplied. Reject irrelevant arguments, identical replacements, mixed restaurants, and any combined quantity over 99. Validate the proposed whole cart before writing. A failed swap leaves it intact. An optional per-user request UUID deduplicates retries of the same edit. Reject reuse with a different payload. These actions support M4 without introducing a ninth tool.
+**Edits.** `add` increments, `set` requires an absolute quantity on an existing line, `remove` deletes that line with no quantity, `replace` requires `replace_dish_id` for the old line and uses `dish_id` as the new choice. Preserve old quantity unless supplied. Reject irrelevant arguments, identical replacements, mixed restaurants, and any combined quantity over 99. Validate the proposed whole cart before writing. A failed swap leaves it intact. An optional per-user request UUID deduplicates retries of the same edit. Reject reuse with a different payload. These actions support M4 without introducing a ninth tool. Send only `{"action":"clear"}` to empty the cart explicitly. It accepts no request UUID. REST exposes clear via DELETE.
 
 ## 5. Proposed confirmation exchange
 
@@ -121,7 +125,7 @@ The explicit `approval` assertion is a Phase 3 engineering decision to reject po
 A domain failure returns an object with `ok:false` and `error:{code:string,message:string,retryable:boolean,field?:string,details?:object}`. Example payload
 
 ```json
-{"ok":false,"error":{"code":"BUDGET_EXCEEDED","message":"The cart exceeds your budget. Reduce the quantity or choose another item.","retryable":false,"field":"quantity"}}
+{"ok":false,"error":{"code":"BUDGET_EXCEEDED","message":"Reduce the quantity or choose a lower-priced dish.","retryable":false,"details":{"total":686,"budget":500,"difference":186}}}
 ```
 
 | Condition | Stable codes | Proposed REST status |
@@ -181,7 +185,7 @@ All routes below require a verified member or evaluator bearer. The owner comes 
 - For GET queries flatten `limits` into `diet`, repeated `exclude_allergens`, `max_total` and `max_eta_minutes`. Both search and menu also accept `dish_id`, `dish_name`, `query`, `veg_only`, `min_price`, `max_price`, `min_spice` and `max_spice`. Set equal spice bounds for an exact value. Name and query fields use case-insensitive substring matching. A dish ID outside the requested menu gives 404.
 - Search additionally accepts `restaurant_name`, `city`, `cuisine`, `min_rating`, `sort` (rating, price or eta), `limit`, `offset`, `open_only` and `is_open`. Explicit `is_open` takes precedence. By default return only open restaurants. Set `open_only=false` to see both states. Every match includes a qualifying `example_dish`.
 - Dish views add `distance_km`, `travel_minutes` and `estimated`. Cart views include `subtotal`, a nested `estimate`, effective `limits` and a nullable `blocked_by` reason. A preview adds a structured restaurant and `guardrails_passed`. A preview accepts `{}`. For writes send tighter restrictions inside `limits`.
-- `POST /api/cart/items` uses section 4 edits. Clear is a separate REST operation. A future adapter can dispatch an explicit clear action through `add_to_cart` without a ninth tool. Cart and approval errors never return raw IDs from other accounts.
+- `POST /api/cart/items` uses section 4 edits. Clear is a separate REST operation. The MCP adapter dispatches an explicit clear action through `add_to_cart` without a ninth tool. Cart and approval errors never return raw IDs from other accounts.
 - Tracking returns `order.events` with status and UTC `occurred_at`. History returns `orders` ordered newest first, with `limit` 1–50 (default 20) and `offset`. Reads apply due transitions. A high-value challenge uses HTTP 200 and a distinct `state`.
 - A budget error includes `error.details.total`, `budget` and `difference`. Allergen errors include only conflicting tags. Unknown or foreign resources use 404, invalid approval IDs use 409, and a missing ID or missing `approval:"yes"` uses 422. See [typed schemas](../backend/app/schemas/commerce.py) and the running `/openapi.json` for exact REST fields.
 
@@ -191,7 +195,7 @@ The web client reuses the same event ID for retries. Approval events must refere
 
 ## 8. Proposed walkthrough using v1
 
-This is a planned MCP walkthrough using the example profile in section 1. See the [Phase 3 report](PHASE_3_REPORT.md) for actual REST measurements using an ₹800 profile.
+The examples below use the ₹500 profile in section 1. The [Phase 4 report](PHASE_4_REPORT.md) separates observed results from examples. See the [Phase 3 report](PHASE_3_REPORT.md) for REST measurements using an ₹800 profile.
 
 | Call or event | What to verify |
 | --- | --- |

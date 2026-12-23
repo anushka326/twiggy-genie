@@ -1,6 +1,6 @@
 # Implementation plan
 
-Solo schedule in IST for 21–27 December 2026. The participant supplied a deadline of **27 December, 11:59 PM IST**. Aim for a submission-ready build by 6 PM on the 27th. The [matrix](REQUIREMENTS_CHECKLIST.md) is the release checklist. Phases 1–3 are implemented. See [Phase 3 verification](docs/PHASE_3_REPORT.md).
+Solo schedule in IST for 21–27 December 2026. The participant supplied a deadline of **27 December, 11:59 PM IST**. Aim for a submission-ready build by 6 PM on the 27th. The [matrix](REQUIREMENTS_CHECKLIST.md) is the release checklist. Phases 1–4 are implemented. See [Phase 4 verification](docs/PHASE_4_REPORT.md).
 
 ## Daily targets
 
@@ -9,7 +9,7 @@ Solo schedule in IST for 21–27 December 2026. The participant supplied a deadl
 | 21 Dec | 1 — inspect the archive, confirm requirements, design interfaces and create skeleton | Re-run the inspector, check exclusions and review open assumptions |
 | 22 Dec | 2 — database, migrations, seed, authentication, profiles and evaluator token | Clean migration, repeatable seed, protected profile and two isolated evaluator users |
 | 23 Dec | 3 — implement search, ETA, safety policy, cart, preview, atomic placement, cancellation and simulator | Commerce tests cover direct unsafe calls, replay and transitions. Build the eval case loader against the same test DB |
-| 24 Dec | 4 — wire SDK server and client, exercise all eight tools and run a small provider trial | MCP Inspector can obtain a menu, add, view, preview, place, track and cancel using a fresh token. Verify search and refusals |
+| 24 Dec | 4 — verify the SDK server and real external clients | Complete the menu, cart, consent and order walkthrough. Check unsafe requests and both protocol versions. Provider trials belong to Phase 5 |
 | 25 Dec | 5 — bounded agent, approval coordinator and minimal React UI with streaming, traces, cart and order timeline | A browser session completes a safe order, edit and refusal. Run a small end-to-end evaluation pilot and record failures |
 | 26 Dec | 6 — finish evaluation harness, run all 40 if quota allows, debug failures, rehearse deployment | At least 25 genuine end-to-end attempts, audited metrics and regression tests. With approval, deploy and retest remote auth and streaming |
 | 27 Dec | 7 — freeze changes, repeat checks, publish approved artifacts and rehearse walkthrough | By noon verify live endpoints and rerun smoke tests. By 6 PM finish README, results and submission review. Keep remaining time for outages |
@@ -22,7 +22,7 @@ This is a tight schedule. Keep G1 and the live cart in the core experience. Drop
 2. Used private server settings and Supabase PostgreSQL. Tests create a random schema in a rollback-only transaction. A distinct test URL is supported and required for production mode.
 3. Created the FastAPI app factory, settings, request-scoped sessions and Alembic revision `0001_foundation` for the four foundation tables. Applied the migration to a fresh application schema and separate temporary schemas.
 4. Seeded the original 120 restaurants and 3,000 dishes transactionally, verified all fields and reran with zero inserts or updates.
-5. Implemented signup, login, bearer verification, profile reads and updates, and `POST /api/eval/token`. The MCP endpoint and Inspector tests remain in Phase 4.
+5. Implemented signup, login, bearer verification, profile reads and updates, and `POST /api/eval/token`.
 6. Added Pytest coverage and a live Uvicorn HTTP smoke test. See the [report](docs/PHASE_2_REPORT.md) for results and commands.
 
 ## Phase 3 implementation record
@@ -32,23 +32,31 @@ This is a tight schedule. Keep G1 and the live cart in the core experience. Drop
 3. Implemented shared eligibility checks, atomic cart changes and structured policy errors.
 4. Implemented expiring previews, separate high-value approval, transactional placement, cancellation and clock-driven order history. See the [HTTP and test evidence](docs/PHASE_3_REPORT.md).
 
-## Phase 4 entry plan
+## Phase 4 implementation record
 
-1. Add the official Python MCP SDK and verify dependency compatibility. Mount Streamable HTTP at exactly `/mcp` with no redirect.
-2. Authenticate the MCP audience using the shared verifier on every call. Resolve the subject and profile server-side and pass them into the same services used by REST.
-3. Expose exactly eight typed tools. Map the search/menu filter shape and the cart clear action explicitly. Return structured policy errors. Keep REST approval and challenge validation intact.
-4. Test discovery, tool invocation, ownership, unsafe adds, normal checkout, the two-approval case, replay, tracking and cancellation with the SDK client and MCP Inspector. Document the real results before implementing Genie.
+1. Pinned official SDK 2.4.0 alongside the existing FastAPI stack. The same process serves REST and stateless Streamable HTTP at exactly `/mcp`.
+2. Bound every transport request to its verified member or evaluator principal. Shared service sessions run on worker threads.
+3. Published [eight typed tools](docs/MCP_TOOLS.md). Added a real [SDK client](backend/app/mcp/client.py), [loopback tests](backend/tests/test_mcp.py) and an [independent verification script](scripts/verify_mcp.py).
+4. Exercised all tools with the SDK and Inspector. See [results](docs/PHASE_4_REPORT.md) and [reproduction steps](docs/MCP_CLIENT_SETUP.md).
+
+## Phase 5 entry plan
+
+1. Trial one provider with live discovery and schema conversion. Keep the provider key server-side. Validate requested actions and arguments independently.
+2. Link chat state and redacted traces to the authenticated principal. Clarify ambiguous selections before mutating. Persist the current prompt, snapshot and expiry separately from model context.
+3. Bind each approval to a distinct, fresh authenticated turn. The coordinator alone can call placement through MCP. Handle deadlines, duplicate events and uncertain mutations explicitly.
+4. Stream safe text, tool progress and actual cart or receipt updates. Test malicious catalogue text, refusal paths and a small end-to-end pilot before M6.
 
 ### Accounts and settings
 
 | When | Prepare | Purpose |
 | --- | --- | --- |
 | Phase 2 | Local PostgreSQL or an authorized Supabase project, separate test DB, private signing secret | `DATABASE_URL`, `TEST_DATABASE_URL` and `JWT_SECRET`. Set issuer, API and MCP audiences and expiry |
-| Phase 4 | MCP Inspector locally and one provider account, Groq **or** Google AI Studio for Gemini | Test real client compatibility, typed tool calls, latency, quotas and cost. Keep just the chosen provider key and model in server settings |
+| Phase 4 | Existing credentials and local Inspector | No LLM account required. See [Windows commands](docs/MCP_CLIENT_SETUP.md) |
+| Phase 5 | One selected provider account | Measure live tool calling, latency, quotas and cost before choosing a model |
 | Phase 5 | Stable Node.js LTS with compatible React, Vite, TypeScript and Tailwind versions | Lock frontend dependencies after a clean build. Only the public backend URL belongs in the browser |
 | Phase 6 | Existing GitHub account, Vercel, Railway **or** Render, Supabase if hosted | Confirm source visibility, HTTPS URLs, allowed origin, database connection, secret storage and streaming behavior after approval |
 
-Choose released versions supported by the target runtime. Resolve the official Python MCP SDK alongside the existing backend manifest in Phase 4, run dependency checks and pin the working set with its tested protocol version. No claim of compatibility until integration tests pass. Never paste tokens into a walkthrough, issue, public config or screenshot.
+Keep the tested dependency set pinned. Run `pip check`, SDK and Inspector interoperability checks when upgrading. Keep tokens out of walkthroughs, issue reports, public configuration and screenshots.
 
 ## Reproducible evaluation design
 
