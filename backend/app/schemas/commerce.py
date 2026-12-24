@@ -1,9 +1,9 @@
 """Transport-independent validated inputs and safe catalogue/receipt projections."""
-from datetime import datetime
+from datetime import UTC
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.core.catalogue import Allergen, City, Diet, VegType
 from app.schemas.accounts import Input, ProfileInput, Tags
@@ -14,6 +14,9 @@ Quantity = Annotated[int, Field(strict=True, ge=1, le=99)]
 Term = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Secret = Annotated[str, Field(min_length=1, max_length=128)]
 Status = Literal["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"]
+# PostgreSQL renders timestamptz using its session offset. Use one wire representation
+# for new values and reloaded proofs, receipts and simulator events alike.
+Instant = Annotated[AwareDatetime, AfterValidator(lambda t: t.astimezone(UTC))]
 
 
 class Limits(Input):
@@ -55,7 +58,7 @@ class Search(Filters):
     min_rating: float = Field(0, ge=0, le=5)
     open_only: bool = True
     is_open: bool | None = None
-    sort: Literal["rating", "price", "eta"] = "rating"
+    sort: Literal["rating", "price", "eta", "distance"] = "rating"
     limit: int = Field(10, ge=1, le=20)
     offset: int = Field(0, ge=0)
 
@@ -145,6 +148,8 @@ class Menu(Result):
     restaurant: RestaurantView
     dishes: list[DishView]
     approximate_location: bool
+    distance_km: float
+    eta_minutes: int | None
 
 
 class Line(BaseModel):
@@ -181,7 +186,7 @@ class Preview(CartResult):
     destination_summary: str
     guardrails_passed: Literal[True] = True
     confirmation_id: Secret = Field(repr=False)
-    expires_at: datetime
+    expires_at: Instant
     requires_additional_confirmation: bool
 
 
@@ -189,14 +194,14 @@ class Challenge(Result):
     state: Literal["additional_confirmation_required"] = "additional_confirmation_required"
     total: int
     additional_confirmation_id: Secret = Field(repr=False)
-    expires_at: datetime
+    expires_at: Instant
     message: str = "Show the total and ask for a separate second approval."
 
 
 class Event(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     status: Status
-    occurred_at: datetime
+    occurred_at: Instant
 
 
 class OrderView(BaseModel):
@@ -205,8 +210,8 @@ class OrderView(BaseModel):
     items: list[Line]
     total: int
     status: Status
-    placed_at: datetime
-    updated_at: datetime
+    placed_at: Instant
+    updated_at: Instant
     eta_minutes: int
     can_cancel: bool
     events: list[Event]

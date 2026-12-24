@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import type { Frame } from '../../src/types'
-const folder = '../docs/screenshots/phase-5b'
+const folder = process.env.TWIGGY_CAPTURE === '1' ? '../docs/screenshots/phase-5c' : '.screens/regression'
 async function shot(p: Page, name: string, fullPage = false) {
   await p.evaluate(async () => {
     await document.fonts.ready
@@ -155,10 +155,11 @@ test('Live development member, actual MCP and scripted simulated approvals', asy
   await shot(p, '09-cart')
   await turn('Chicken please', 'DIET_CONFLICT')
   await turn('Egg fried rice please', 'ALLERGEN_CONFLICT')
-  const denials = await p.evaluate(async () => {
+  const api = 'http://127.0.0.1:' + Number(process.env.TWIGGY_API_PORT || 8000)
+  const denials = await p.evaluate(async (origin) => {
     const errors: string[] = []
     for (const dish_id of ['D0002', 'D0010']) {
-      const res = await fetch('http://127.0.0.1:8000/api/cart/items', {
+      const res = await fetch(origin + '/api/cart/items', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -169,7 +170,7 @@ test('Live development member, actual MCP and scripted simulated approvals', asy
       errors.push((await res.json()).error?.code)
     }
     return errors
-  })
+  }, api)
   expect(denials).toEqual(['DIET_CONFLICT', 'ALLERGEN_CONFLICT'])
   const increase = p.locator('.rail').getByRole('button', { name: /Increase/ })
   const denied = p.waitForResponse(
@@ -184,12 +185,12 @@ test('Live development member, actual MCP and scripted simulated approvals', asy
   await p.reload()
   await expect(button('Confirm order')).toBeEnabled()
   await shot(p, '10-preview')
-  const before = await p.evaluate(async () => {
-    const response = await fetch('http://127.0.0.1:8000/api/orders', {
+  const before = await p.evaluate(async (origin) => {
+    const response = await fetch(origin + '/api/orders', {
       headers: { Authorization: 'Bearer ' + sessionStorage.getItem('twiggy.member') },
     })
     return (await response.json()).orders.length
-  })
+  }, api)
   expect(before).toBe(0)
   const placed = await turn('Yes, confirm this order', 'placed')
   expect(placed.some((e) => e.type === 'order_placed')).toBeTruthy()

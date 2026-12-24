@@ -19,9 +19,11 @@ class Run:
         self.started = time.monotonic()
         self.events, self.parts = [], []
         self.candidates, self.rendered = {}, []
+        self.read_results = {}
         self.outcome = "answered"
         self.metrics = dict(run_id=str(work.run_id), model=config.groq_model, llm_requests=0,
                             tool_calls=0, successful_tools=0, failed_tools=0, tools=[],
+                            provider_ms=0, provider_errors=[], retries=0, session_setup_ms=None, reused_reads=0,
                             first_content_ms=None, input_tokens=None, output_tokens=None,
                             estimated_cost_usd=None, guardrail_attempts=0, guardrails_prevented=0)
         self.measured = 0
@@ -81,7 +83,9 @@ class Run:
         self.emit("message_started", {"event_id": str(self.work.event_id)})
         try:
             async with asyncio.timeout(self.config.agent_request_timeout):
+                opened = self.elapsed()
                 async with tools.session(self.config, token) as (self.client, self.tools):
+                    self.metrics["session_setup_ms"] = round(self.elapsed() - opened, 1)
                     self.say(await self.route())
         except TimeoutError:
             self.fail(Stop("AGENT_TIMEOUT", "The request timed out. Check your cart or order history.", True))
@@ -145,6 +149,7 @@ class Run:
         profile = work.profile
         effective = tighten(limits, Limits(diet=profile["diet"], max_total=profile["budget"],
                                              exclude_allergens=profile["allergens"]))
+        self.effective = effective
         if re.search(r"\b(chicken|mutton|beef|prawn|fish|meat|non[- ]?veg)\b", text) and (
                 effective.diet != "nonveg" and not re.search(r"\b(no|without|avoid|allerg\w*)\b", text)):
             raise Stop("DIET_CONFLICT", "That conflicts with your diet. Try a compatible vegetarian option.")
@@ -276,6 +281,11 @@ class Run:
         if dish_name:
             args["dish_name"] = dish_name
         if name == "search_restaurants":
+            normal = policy.catalogue_terms(args, self.effective)
+            if normal != args:
+                self.metrics.setdefault("normalized_filters", []).append(sorted(
+                    k for k in args.keys() | normal.keys() if normal.get(k) != args.get(k)))
+                args = normal
             if venue:
                 args["restaurant_name"] = venue
             args["limit"] = min(args.get("limit", 5), 5)
@@ -284,6 +294,11 @@ class Run:
             if self.requested and self.requested > 1:
                 cap = min(self.work.profile["budget"], args["limits"].get("max_total", 2**31))
                 args["max_price"] = min(args.get("max_price") or cap, cap // self.requested)
+        # Only a single planning turn, before any edit. Never reuse mutable state.
+        key = (name, json.dumps(args, sort_keys=True))
+        if key in self.read_results:
+            self.metrics["reused_reads"] += 1
+            return self.read_results[key]
         result = await tools.call(self, name, args)
         if name == "get_menu":
             self.work.state["restaurant"] = result["restaurant"]["id"]
@@ -294,16 +309,21 @@ class Run:
         for restaurant, dish in rows:
             if not restaurant["is_open"] or (venue and venue not in restaurant["name"].casefold()):
                 continue
-            card = policy.clean({**dish, "restaurant": restaurant["name"], "cuisine": restaurant["cuisine"]})
+            card = policy.clean({**dish, "restaurant": restaurant["name"], "cuisine": restaurant["cuisine"],
+                                 "city": restaurant.get("city", self.work.profile["city"]),
+                                 "approximate_location": result.get("approximate_location"),
+                                 "profile_version": self.work.profile["version"]})
             self.candidates[dish["id"]] = card
             found.append({k: card[k] for k in ("id", "name", "restaurant_id", "price", "eta_minutes", "spice_level")})
         self.empty = not self.candidates
-        return {"ok": True, "options": found[:6]}
+        self.read_results[key] = {"ok": True, "options": found[:6]}
+        return self.read_results[key]
 
     async def model(self, messages, functions):
         for attempt in range(2):
             calls, text = [], ""
             self.metrics["llm_requests"] += 1
+            started = self.elapsed()
             try:
                 async for delta in self.provider.stream(messages, functions):
                     if isinstance(delta, Usage):
@@ -326,8 +346,20 @@ class Run:
                 return calls, text
             except (Stop, TimeoutError) as exc:
                 error = exc if isinstance(exc, Stop) else Stop("PROVIDER_TIMEOUT", "Groq timed out.", True)
-                if attempt or calls or text or not error.retryable or not await tools.pause(attempt, error.delay):
+                self.metrics["provider_errors"].append(error.code)
+                # A broken provider envelope before any output or operation is
+                # safe to request once more on a discovery-only turn. Invalid
+                # tool arguments are handled later and are never re-dispatched.
+                empty_read = (error.code == "INVALID_MODEL_RESPONSE" and not self.metrics["tool_calls"]
+                              and self.allowed == {"search_restaurants", "get_menu"})
+                if attempt or calls or text or not (error.retryable or empty_read):
                     raise error
+                retry = error
+            finally:
+                self.metrics["provider_ms"] = round(self.metrics["provider_ms"] + self.elapsed() - started, 1)
+            if not await tools.pause(attempt, retry.delay):
+                raise retry
+            self.metrics["retries"] += 1
 
     async def loop(self):
         messages = prompt.messages(self.work)

@@ -104,7 +104,9 @@ flowchart TD
     Cache --> Check[Check version before approval]
 ```
 
-Browse reads at most nine restaurants at a time and requests a single menu. Search is debounced by 320 ms. Members change their delivery city through Preferences. Search filters narrow the eligible catalogue. Dietary checks always run in Commerce. The shared cart uses server quantities, effective budget, ETA, subtotal and total. Remaining budget is the difference between two server amounts. A 45-second background refresh while active plus focus and manual refresh discover external changes. A restaurant switch requires clearing the current cart explicitly.
+Browse reads at most twelve restaurants at a time and requests a single menu. Search is debounced by 320 ms. Members change their delivery city through Preferences. Saving clears inactive catalogue queries and refreshes active ones. The server orders the complete eligible set before paging. Saved suggestions hide obsolete estimates after profile changes. The [image registry](../frontend/src/imagery.ts) uses exact dish and diet matching with separate venue covers.
+
+Search filters narrow the eligible catalogue. Dietary checks always run in Commerce. The shared cart uses server quantities, effective budget, ETA, subtotal and total. Remaining budget is the difference between two server amounts. A 45-second background refresh while active plus focus and manual refresh discover external changes. A restaurant switch requires clearing the current cart explicitly.
 
 ## 5. Checkout
 

@@ -55,7 +55,7 @@ Tag          = dairy | egg | gluten | peanut | shellfish | soy | tree_nut
 Cuisine      = Biryani | Chinese | Desserts | Healthy | North Indian |
                Seafood | South Indian | Street Food
 Status       = PLACED | ACCEPTED | PREPARING | OUT_FOR_DELIVERY | DELIVERED | CANCELLED
-Sort         = rating | price | eta
+Sort         = rating | price | eta | distance
 EditAction   = add | set | remove | replace
 Limits       = {max_total?:int>=0, exclude_allergens?:Tag[], diet?:Diet,
                 max_eta_minutes?:int>=0, min_spice?:int[0..5], max_spice?:int[0..5]}
@@ -97,7 +97,7 @@ Use the fields of `Filters` inline where indicated. All success objects add `ok:
 | Tool | Input object | Success fields | Behavior |
 | --- | --- | --- | --- |
 | `search_restaurants` | `{...Filters, city?:City, cuisine?:string, restaurant_name?:string, sort?:Sort, is_open?:boolean, min_rating?:number[0..5], open_only?:boolean, limit?:int[1..20], offset?:int>=0}` | `{restaurants:Match[], total_matches:int>=0, approximate_location:boolean}` | Default to profile city, open only, limit 10, offset 0. Rank eligible restaurants by rating descending then ID |
-| `get_menu` | `{restaurant_id:RestaurantId, ...Filters}` | `{restaurant:Restaurant, dishes:Dish[], approximate_location:boolean}` | Return compatible dishes by ID. A closed listing can be inspected with its flag, never ordered |
+| `get_menu` | `{restaurant_id:RestaurantId, ...Filters}` | `{restaurant:Restaurant, dishes:Dish[], approximate_location:boolean, distance_km:number, eta_minutes:int or null}` | Return compatible dishes by ID. A closed listing can be inspected with its flag, never ordered |
 | `add_to_cart` | `{dish_id:DishId, quantity?:int[1..99], action?:EditAction, replace_dish_id?:DishId, limits?:Limits, request_id?:UUID}` or `{"action":"clear"}` | `{cart:Cart}` | Default add one. Derive restaurant and price from the dish. Return the complete updated cart |
 | `view_cart` | `{}` | `{cart:Cart}` | An empty cart has no restaurant or ETA, zero total and an empty item array |
 | `preview_order` | `{limits?:Limits}` | `Preview` | Revalidate current cart, persist the snapshot and issue a short-lived ID. No order yet |
@@ -183,7 +183,8 @@ All routes below require a verified member or evaluator bearer. The owner comes 
 #### REST field mapping
 
 - For GET queries flatten `limits` into `diet`, repeated `exclude_allergens`, `max_total` and `max_eta_minutes`. Both search and menu also accept `dish_id`, `dish_name`, `query`, `veg_only`, `min_price`, `max_price`, `min_spice` and `max_spice`. Set equal spice bounds for an exact value. Name and query fields use case-insensitive substring matching. A dish ID outside the requested menu gives 404.
-- Search additionally accepts `restaurant_name`, `city`, `cuisine`, `min_rating`, `sort` (rating, price or eta), `limit`, `offset`, `open_only` and `is_open`. Explicit `is_open` takes precedence. By default return only open restaurants. Set `open_only=false` to see both states. Every match includes a qualifying `example_dish`.
+- Search additionally accepts `restaurant_name`, `city`, `cuisine`, `min_rating`, `sort` (rating, price, eta or distance), `limit`, `offset`, `open_only` and `is_open`. Explicit `is_open` takes precedence. By default return only open restaurants. Set `open_only=false` to see both states. Every match includes a qualifying `example_dish`.
+- Phase 5C engineering extension. Optional `sort=distance` ranks all eligible restaurants by `example_dish.distance_km` ascending, then restaurant ID, before pagination. Each dish has the same straight-line distance for the same restaurant and pin. Menus include `distance_km` even with no matches and `eta_minutes` as the fastest qualifying estimate or null. `approximate_location` distinguishes the city-only evaluator origin. Official inputs and eight tool names are unchanged.
 - Dish views add `distance_km`, `travel_minutes` and `estimated`. Cart views include `subtotal`, a nested `estimate`, effective `limits` and a nullable `blocked_by` reason. A preview adds a structured restaurant and `guardrails_passed`. A preview accepts `{}`. For writes send tighter restrictions inside `limits`.
 - `POST /api/cart/items` uses section 4 edits. Clear is a separate REST operation. The MCP adapter dispatches an explicit clear action through `add_to_cart` without a ninth tool. Cart and approval errors never return raw IDs from other accounts.
 - Tracking returns `order.events` with status and UTC `occurred_at`. History returns `orders` ordered newest first, with `limit` 1–50 (default 20) and `offset`. Reads apply due transitions. A high-value challenge uses HTTP 200 and a distinct `state`.

@@ -4,14 +4,15 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Check, ArrowRight } from 'lucide-react'
 import { api, inr, issue, stream } from './api'
 import { useVenue } from './state'
-import { Loading, Modal, Notice, Problem, time } from './ui'
+import { Food, Loading, Modal, Notice, Problem, time } from './ui'
 import { statuses, type Status, type Order, type Line } from './types'
 export const terminal = (s: Status) => s === 'DELIVERED' || s === 'CANCELLED'
 export function Lines({ items }: { items: Line[] }) {
   return (
     <div>
       {items.map((i) => (
-        <div className="row py-2" key={i.dish_id}>
+        <div className="row py-2 item-line" key={i.dish_id}>
+          <Food item={i} className="thumb" />
           <span>
             {i.quantity} × {i.name} <small>· {inr(i.unit_price)} each</small>
           </span>
@@ -26,7 +27,9 @@ export function Timeline({ order }: { order: Order }) {
     <ol className="timeline">
       {(Object.keys(statuses) as Status[])
         .filter((s) =>
-          order.status === 'CANCELLED' ? order.events.some((e) => e.status === s) : s !== 'CANCELLED',
+          order.status === 'CANCELLED'
+            ? order.events.some((e) => e.status === s)
+            : s !== 'CANCELLED',
         )
         .map((s) => {
           const actual = order.events.find((e) => e.status === s)
@@ -99,7 +102,11 @@ export function Tracking({ id, cid, initial }: { id: string; cid?: string; initi
     }
   }
   if (!o)
-    return tracking.error ? <Problem error={tracking.error} retry={tracking.refetch} /> : <Loading />
+    return tracking.error ? (
+      <Problem error={tracking.error} retry={tracking.refetch} />
+    ) : (
+      <Loading />
+    )
   return (
     <article className="tracking panel stack">
       <div className="row">
@@ -164,7 +171,7 @@ function Summary({ order: o }: { order: Order }) {
       <small>
         {new Date(o.placed_at).toLocaleString('en-IN')} · {o.order_id}
       </small>
-      <p>{o.items.map((i) => i.quantity + ' × ' + i.name).join(', ')}</p>
+      <Lines items={o.items} />
       <div className="row">
         <b>{inr(o.total)}</b>
         <span className="link">

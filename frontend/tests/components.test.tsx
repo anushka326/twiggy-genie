@@ -103,6 +103,23 @@ it('renders the actual recommendation and dispatches a chat edit with the ID', (
   fireEvent.click(screen.getByRole('button', { name: /Add Mysore/ }))
   expect(send).toHaveBeenCalledWith('Add D0001')
 })
+it('hides the previous delivery estimate after a profile update', () => {
+  const item = { ...dish, city: 'Bengaluru', distance_km: 0.85, profile_version: 3 }
+  const draw = (version: number) => (
+    <MemoryRouter>
+      <ShopContext.Provider value={{ busy: false } as Shop}>
+        <DishCard dish={item} category={dish.cuisine} profileVersion={version} />
+      </ShopContext.Provider>
+    </MemoryRouter>
+  )
+  const view = render(draw(3))
+  expect(screen.getByText('850 m away')).toBeVisible()
+  expect(screen.getByText('37 min')).toBeVisible()
+  view.rerender(draw(4))
+  expect(screen.queryByText('850 m away')).toBeNull()
+  expect(screen.queryByText('37 min')).toBeNull()
+  expect(screen.getByText(/Open the menu for current estimates/)).toBeVisible()
+})
 it('handles image fallback and escapes untrusted menu text', () => {
   const { container } = render(
     <MemoryRouter>

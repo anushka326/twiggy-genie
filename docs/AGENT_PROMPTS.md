@@ -12,6 +12,8 @@ The configured Groq account listed `openai/gpt-oss-120b` and returned successful
 - Use automatic tool choice for discovery. Require a call only for a specific resolved edit with exactly one permitted function. A model can still supply wrong arguments, so validate independently.
 - Accumulate streamed argument fragments by index until a completed response. Require a valid call ID. Append matching tool results for the next planning round following [Groq's local calling pattern](https://console.groq.com/docs/tool-use/local-tool-calling). Structured output mode is unnecessary. The authoritative schema is MCP's.
 - Count actual requests and usage when present. Missing or partial usage yields null totals. A model override via `GROQ_MODEL` needs its own tool, streaming and compatibility checks.
+- The provider gets a compact version of discovered schemas with top-level filters, no duplicate nested read filters and optional fields omitted when unused. The dispatcher validates against the full MCP schemas. Meal labels and diets already captured as structured restrictions must not become mandatory dish-name fragments.
+- Retry incomplete provider output once only for discovery before any output or tool call. This exception never permits retrying invalid tool arguments or a mutation. The [failure log](EVALUATION_FAILURE_ANALYSIS.md) explains the incident.
 
 ## What the model receives
 

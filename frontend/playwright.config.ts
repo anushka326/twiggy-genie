@@ -5,7 +5,7 @@ export default defineConfig({
   timeout: 960000,
   expect: { timeout: 60000 },
   use: {
-    baseURL: 'http://localhost:5173',
+    baseURL: 'http://localhost:' + Number(process.env.TWIGGY_WEB_PORT || 5173),
     channel: 'chrome',
     headless: true,
     viewport: { width: 1440, height: 930 },

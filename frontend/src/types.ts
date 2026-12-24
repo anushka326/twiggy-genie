@@ -34,6 +34,7 @@ export type DietInfo = {
   allergens: string[]
 }
 export type Dish = DietInfo & {
+  distance_km?: number
   id: string
   restaurant_id: string
   name: string
@@ -42,8 +43,15 @@ export type Dish = DietInfo & {
   spice_level: number
   eta_minutes: number
 }
-export type Card = Dish & { restaurant: string; cuisine: string }
+export type Card = Dish & {
+  restaurant: string
+  cuisine: string
+  city?: string
+  profile_version?: number
+  approximate_location?: boolean
+}
 export type Results = {
+  approximate_location: boolean
   restaurants: {
     restaurant: Restaurant
     min_price: number
@@ -53,7 +61,13 @@ export type Results = {
   }[]
   total_matches: number
 }
-export type Menu = { restaurant: Restaurant; dishes: Dish[] }
+export type Menu = {
+  restaurant: Restaurant
+  dishes: Dish[]
+  distance_km: number
+  eta_minutes: number | null
+  approximate_location: boolean
+}
 export type Line = DietInfo & {
   dish_id: string
   name: string

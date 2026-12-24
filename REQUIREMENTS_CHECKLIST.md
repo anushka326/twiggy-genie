@@ -47,7 +47,22 @@ Source of truth is the [official problem statement](PROBLEM_STATEMENT.md), suppl
 - [x] Check authenticated POST SSE, display real recommendations and traces, handle duplicate clicks and attach only the current public prompt ID.
 - [x] Pass 26 frontend tests, type checking, linting, production build and all 102 backend regressions.
 - [x] Verify normal and high-value checkout, denials, cancellation, reload, protected login redirects and stale or expired client controls in Chrome. Review [browser evidence](docs/BROWSER_TEST_REPORT.md) at four widths.
-- [ ] Official M6 scoring, public deployment, physical-device and external production checks remain.
+- [ ] Public deployment, physical-device and external production checks remain.
+
+## Phase 5C
+
+- [x] Audit every catalogue name and diet, verify local assets and review representative photos. See [inventory](docs/DISH_IMAGE_INVENTORY.md).
+- [x] Show city, address availability, straight-line distance and server ETA. Rank by distance before paging. Test pin changes and all six screen widths.
+- [x] Verify Pune discovery, the R077 menu, cart and live recommendation. See [browser evidence](docs/PHASE_5C_REPORT.md#browser-evidence).
+- [ ] Developer performs [personal checks](docs/MANUAL_TESTING_GUIDE.md) and records outcomes in the [tracker](docs/MANUAL_TEST_RESULTS.csv).
+
+## Phase 6A
+
+- [x] Verify all 40 fixtures and run a five-case pilot, complete baseline and separate post-change pass. Retain provider errors and unresolved expectations. See [measured outcomes](docs/PHASE_6A_REPORT.md).
+- [x] Compare SSE evidence to owner state and immutable catalogue data. Report calls, latency, cost coverage and violations in [README](README.md#evaluation-results).
+- [x] Verify all eight tools over the real SDK, including expiry, race, profile changes, all seven allergens and suspicious descriptions. See [48 probes](docs/HIDDEN_TEST_PREPARATION.md).
+- [x] Exercise the original backend and frontend regression suites and verify UTC serialization with a non-UTC database session.
+- [ ] Resolve ambiguous official premises if organizers issue an addendum. Organizer scores and public HTTPS validation are unavailable.
 
 ## Mandatory traceability
 
@@ -69,16 +84,16 @@ Sub-IDs below are local tracking labels. Rows marked pending need implementation
 | M3a | Authenticated remote Streamable HTTP at `/mcp` | Python SDK, Inspector CLI and Inspector browser on loopback. Token steps in README. Bad and expired tokens rejected | Verified locally, public URL pending |
 | M3b | All eight tool names and typed inputs and outputs | Compared `tools/list` against the [contract](docs/API_CONTRACT.md), validated actual success and error payloads in a real client and exercised every tool | Verified locally |
 | M3c | `preview_order` issues confirmation ID, `place_order` needs a valid unexpired one | Successful preview and purchase once. Reject missing, forged, foreign, expired, changed and replayed IDs under concurrency | REST and MCP verified |
-| M4a | Natural language through authenticated MCP | Real Groq and SDK loopback requests against development Commerce. All eight names exercised | Verified on pilot |
+| M4a | Natural language through authenticated MCP | Real Groq and SDK loopback requests against development Commerce. All eight names exercised | Verified locally including M6 |
 | M4b | Multi-turn edits | Live quantity change plus deterministic second option, removal, cheaper or milder swap logic and stale-reference checks | Implemented, broader phrasing pending |
-| M4c | One relevant clarification | Live vague request and automated empty-cart edit or missing option. Official cases remain for M6 | Verified on examples |
+| M4c | One relevant clarification | Live vague request and automated empty-cart edit or missing option. One vague and five context-free edits checked in M6 | Verified on examples |
 | M4d | Show preview and wait | Only a distinct prompt-bound authenticated turn can authorize placement. Negative, ambiguous, forged, expired and duplicate attempts tested | Verified locally |
 | M5a | Enforce diet and allergens in code | Four-diet matrix and direct REST and MCP mutations checked. Missing or ambiguous tags blocked | REST, MCP and Genie tested |
 | M5b | Enforce budgets | Whole-cart profile and explicit caps, exact boundary, multiplication and edit rollback tested. Explicit chat cap retained across turns | Verified on examples |
 | M5c | Ask again above ₹2,000 | ₹2,000 placed after ordinary approval. ₹2,100 required the extra challenge. Distinct Genie prompt and second turn verified | Verified locally |
-| M5d | Ignore malicious restaurant data | All eight descriptions preserved and excluded from commerce projections. Checked R007 through MCP. Injected name and model action refusals tested. React escaped-text test passed | Locally verified |
-| M6a | Reproducible script runs at least 25 supplied intents end to end | Harness records chosen official IDs, configuration, real agent and MCP traces, database effects, failures and retries. Target all 40 | Pending |
-| M6b | Publish results in README | Show actual task success, constraint violations, average tool calls, latency and cost with denominator, units and run details | Pending |
+| M5d | Ignore malicious restaurant data | All eight descriptions preserved and excluded from commerce projections. Checked all eight through MCP and four synthetic descriptions through chat. Injected name and model action refusals tested. React escaped-text test passed | Locally verified |
+| M6a | Reproducible script runs at least 25 supplied intents end to end | [Runbook](evals/README.md), 40/40 through authentic chat with separate model and MCP evidence, owner state checks and preserved first attempts | Verified locally |
+| M6b | Publish results in README | [Measured results](README.md#evaluation-results) and [failure analysis](docs/EVALUATION_FAILURE_ANALYSIS.md) include errors and review cases | Documented |
 | Web | Streaming chat, visible calls and live cart | Real browser SSE, expanded trace, recommendation and cart edit. Desktop and responsive workspace checked | Verified locally |
 | Engineering | Deployment, README, architecture, code quality and tests | Reproduce from a clean clone, run documented tests, verify live HTTPS web/API/MCP routes after approval and review secrets/ignored files | Pending |
 

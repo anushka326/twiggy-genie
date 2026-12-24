@@ -66,7 +66,7 @@ The above duration illustrates the shape. See [observed timings](PHASE_5A_REPORT
 | `tool_started` | `tool`, safe `arguments`, one-based `index` and `status: started` |
 | `tool_completed` | Same fields with completed status, `duration_ms` and `result`. Examples include counts, line count and total, receipt status or challenge state |
 | `tool_failed` | Same trace with failed status, duration and `error_code` |
-| `recommendation` | Dish fields including `id`, `restaurant_id`, `name`, `price`, `rating`, dietary tags, spice and ETA, plus `restaurant` name and `cuisine` |
+| `recommendation` | Dish fields including `id`, `restaurant_id`, `name`, `price`, `rating`, dietary tags, spice, `distance_km` and ETA, plus `restaurant` name, `cuisine`, `city`, `approximate_location` and `profile_version`. Older saved suggestions can lack the last three fields. Open the menu for current values after a profile change. |
 | `assistant_delta` | `text` to append verbatim, including line breaks. Direct responses can fit in one delta |
 | `cart` | Current cart object including `items`, `version`, `total`, `eta_minutes`, `limits` and `blocked_by` |
 | `order_preview` | Safe preview with `cart`, `restaurant`, `destination_summary`, `guardrails_passed`, `expires_at` and `requires_additional_confirmation` |

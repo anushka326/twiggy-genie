@@ -72,7 +72,8 @@ def check_total(total: int, eta: int, limits: Limits) -> None:
 
 def travel(profile: Profile, restaurant: Restaurant, speed: int) -> tuple[float, int]:
     coordinates = (profile.lat, profile.lng, restaurant.lat, restaurant.lng)
-    if any(x is None or not math.isfinite(x) for x in coordinates):
+    if any(x is None or not math.isfinite(x) or abs(x) > bound
+           for x, bound in zip(coordinates, (90, 180, 90, 180), strict=True)):
         raise ApiError(409, "LOCATION_REQUIRED", "Delivery coordinates are required.")
     a, b, c, d = map(math.radians, coordinates)
     hav = math.sin((c-a)/2)**2 + math.cos(a)*math.cos(c)*math.sin((d-b)/2)**2

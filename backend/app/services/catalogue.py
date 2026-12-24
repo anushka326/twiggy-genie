@@ -78,7 +78,8 @@ def search_restaurants(db: Session, profile: Profile, filters: Search, speed: in
         if dish.price < match.example_dish.price:
             match.example_dish = dish
     key = {"rating": lambda m: -m.restaurant.rating, "price": lambda m: m.min_price,
-           "eta": lambda m: m.eta_minutes}[filters.sort]
+           "eta": lambda m: m.eta_minutes,
+           "distance": lambda m: m.example_dish.distance_km}[filters.sort]
     ranked = sorted(matches.values(), key=lambda m: (key(m), m.restaurant.id))
     return SearchResult(restaurants=ranked[filters.offset:filters.offset + filters.limit],
                         total_matches=len(ranked), approximate_location=profile.approximate_location)
@@ -93,4 +94,6 @@ def get_menu(db: Session, profile: Profile, restaurant_id: str, filters: Filters
     stmt = _dishes(db, filters, restaurant_id).where(Restaurant.id == restaurant_id)
     dishes = [dish for _, dish in _eligible(profile, filters, speed, db.execute(stmt))]
     return Menu(restaurant=RestaurantView.model_validate(restaurant), dishes=dishes,
+                distance_km=dishes[0].distance_km if dishes else travel(profile, restaurant, speed)[0],
+                eta_minutes=min((dish.eta_minutes for dish in dishes), default=None),
                 approximate_location=profile.approximate_location)

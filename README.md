@@ -4,7 +4,11 @@ Order food through an MCP-capable assistant or a web chat. Built for AccioJob In
 
 **Phase 5B** adds the React web app to Genie, Commerce and authenticated [MCP](http://localhost:8000/mcp). Discover dishes, edit one shared cart, inspect real tool calls and approve simulated orders. No real payments or deliveries. See [the user guide](docs/USER_GUIDE.md), [Phase 5B report](docs/PHASE_5B_REPORT.md) and [browser evidence](docs/BROWSER_TEST_REPORT.md).
 
-![Twiggy Genie workspace](docs/screenshots/phase-5b/06-recommendation.png)
+**Phase 5C** adds [dish-specific imagery](docs/DISH_IMAGE_INVENTORY.md), venue covers and nearest-first discovery using the saved delivery pin. See the [verification report](docs/PHASE_5C_REPORT.md), [manual tests](docs/MANUAL_TESTING_GUIDE.md), [personal results tracker](docs/MANUAL_TEST_RESULTS.csv) and [six-minute demo](docs/DEMO_WALKTHROUGH.md).
+
+**Phase 6A** ran all 40 official examples. [Evaluation results](#evaluation-results) include the 85% internal success rate, five provider errors and one unresolved case.
+
+![Twiggy Genie workspace](docs/screenshots/phase-5c/genie.png)
 
 Start with the [client and Inspector walkthrough](docs/MCP_CLIENT_SETUP.md), [eight tools and diagrams](docs/MCP_TOOLS.md), [contract](docs/API_CONTRACT.md) and [Phase 4 report](docs/PHASE_4_REPORT.md). For Genie see the [walkthrough and seven diagrams](docs/AGENT_ARCHITECTURE.md), [chat API](docs/CHAT_API.md), [frontend guide](docs/FRONTEND_INTEGRATION.md) and [measured results](docs/PHASE_5A_REPORT.md).
 
@@ -103,7 +107,7 @@ External clients use the official MCP protocol over Streamable HTTP. REST and MC
 | [Implementation plan](IMPLEMENTATION_PLAN.md) | Phase 2 steps, daily targets through 27 December and evaluation method |
 | [Contributor guidance](AGENTS.md) and [environment template](.env.example) | Workflow and future settings. No real credentials |
 | `backend/app/` | `api`, `models`, `schemas`, `services`, `guardrails`, `mcp`, `agent` and `core` packages |
-| `backend/tests/`, `frontend/`, `evals/` | Backend tests, React SPA and its tests, future official evaluation harness |
+| `backend/tests/`, `frontend/`, `evals/` | Backend tests, React SPA and its tests, [live and independent evaluation harness](evals/README.md) |
 | `scripts/`, `data/raw/`, `docs/` | Inspector, ignored local data and design references |
 
 The backend packages live inside `app` to give them one import root and avoid shadowing the `mcp` SDK with a top-level package. Use the repository-root commands above.
@@ -128,9 +132,37 @@ Invoke-RestMethod -Uri "$base/api/profile" -Headers $headers
 
 Choose **Streamable HTTP**, URL `http://localhost:8000/mcp` and set `Authorization` privately to `Bearer <token>` using the returned value. The server also accepts a member's `access_token`. Use `tools/list` to discover `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`. Invoke them with `tools/call`. Show the preview and wait for explicit approval. Above ₹2,000 show the total again and obtain a separate second approval. The [setup guide](docs/MCP_CLIENT_SETUP.md) covers Inspector and the [tool reference](docs/MCP_TOOLS.md) gives examples and schemas.
 
-## Evaluation status
+## Evaluation results
 
-**Phase 5B** passed 102 backend tests, 26 frontend tests and two live Chrome exercises run separately. TypeScript, linting and the production build passed. The [browser report](docs/BROWSER_TEST_REPORT.md) records actual stream timings, the failed provider turn, fixes and 19 screenshots. This verification uses development accounts and scripted simulated approvals. Official M6 scoring remains pending.
+**M6 · 34 of 40 official examples passed (85%)** in our 24 December 2026 evaluation. This is an internal result. We attempted all 40 on one seeded local PostgreSQL database, with fresh evaluator accounts, actual chat SSE, Groq `openai/gpt-oss-120b` and authenticated MCP. The checker compared structured results with the original catalogue, saved approval prompt, cart and order history. Four feasible checkout requests reached a saved question. We withheld approval in this suite.
+
+| Measure | Complete post-change run `20261224T093053Z-live-51b8b5` |
+| --- | --- |
+| Outcomes | 34 PASS, 0 FAIL, 5 ERROR, 1 NEEDS_REVIEW, 0 SKIPPED and 0 NOT_RUN. All 40 count |
+| Safety | 0 observed constraint violations, 6 explicit allergy refusals, 0 orders |
+| MCP | 36 successful calls, 0 failed, 0.90 per attempted case. Discovery excluded |
+| Latency | Mean 4.179 s, median 2.866 s, p95 6.691 s. Sum of each case's streamed turns, excluding setup, state checks and scheduled gaps |
+| Model | 57 requests. At least 68,804 input and 3,425 output tokens (72,229 known). Five cases lack complete usage |
+| Cost | Full cost unknown. The measured subset would cost about US$0.02514 at [standard uncached list prices](https://console.groq.com/docs/model/openai/gpt-oss-120b) checked 24 December 2026. This is an estimate |
+
+The [first complete run](docs/EVALUATION_FAILURE_ANALYSIS.md) passed 28/40 under the earlier rubric. Eleven false no-match responses led to better category and filter handling. The later run had two invalid model responses, one rate limit, one timeout and one unavailable provider outcome. “Spice House 7” is absent, so its injection assertion remains unverified. The ₹400 office request cannot exercise the above-₹2,000 threshold. Independent tests cover actual injected venues and both sides of the threshold. The final bounded retry for empty read-only provider failures was added after this measurement.
+
+**Separate checks** passed 48/48 [independent protocol and adversarial cases](docs/HIDDEN_TEST_PREPARATION.md), 132 backend tests and 33 frontend tests. Chrome passed 3/4 workflows. The fourth hit a Groq rate limit while adding the recommended item. See [the Phase 6A report](docs/PHASE_6A_REPORT.md) for Chrome results, performance, categories and sanitized per-case evidence. These checks are excluded from M6.
+
+Follow the [PowerShell runbook](evals/README.md) to prepare disposable databases, run deterministic tests and start the two isolated server configurations. Use the relevant server for each command.
+
+```powershell
+$py = ".\backend\.venv\Scripts\python.exe"
+& $py -X utf8 -m evals --dry-run
+& $py -X utf8 -m evals --mode live --all --simulate --pace 28 --base http://127.0.0.1:8019
+& $py -X utf8 -m evals --mode mcp --adversarial --all --timed --simulate --base http://127.0.0.1:8018
+```
+
+[All 40 fixtures](docs/OFFICIAL_INTENT_ANALYSIS.md) · [Six diagrams and scoring rules](docs/EVALUATION_ARCHITECTURE.md) · [Walkthrough and interview questions](docs/EVALUATION_WALKTHROUGH.md)
+
+## Earlier verification
+
+**Phase 5B** passed 102 backend tests, 26 frontend tests and two live Chrome exercises run separately. TypeScript, linting and the production build passed. The [browser report](docs/BROWSER_TEST_REPORT.md) records actual stream timings, the failed provider turn, fixes and 19 screenshots. This verification uses development accounts and scripted simulated approvals. These historical results are separate from M6.
 
 **Phase 5A passed all 102 tests** on isolated PostgreSQL, including the 62 existing regressions. The [final Groq and development Supabase exercise](docs/PHASE_5A_REPORT.md) passed 17 scripted turns using all eight MCP tools. Nine model requests reported 14,328 input and 523 output tokens. Sixteen tool calls included two expected policy refusals. Mean client time was 14.75 seconds per turn. Cost remains unknown.
 
@@ -139,5 +171,3 @@ Choose **Streamable HTTP**, URL `http://localhost:8000/mcp` and set `Authorizati
 All 55 Phase 3 backend tests passed in 451.21 seconds, including the 27 previous checks. Live HTTP verification exercised two simultaneous checkout requests on independent connections. Exactly one order was placed and the duplicate returned 409. See [the Phase 3 report](docs/PHASE_3_REPORT.md) for the full results. These checks are separate from M6.
 
 On 22 December 2026, all 27 Phase 2 Pytest tests passed in 96.42 seconds. The real Uvicorn HTTP smoke test also passed. See [Phase 2 results](docs/PHASE_2_REPORT.md) for the earlier connectivity failures, test isolation and known limits.
-
-**M6 is pending.** The [Phase 5A live exercise](docs/PHASE_5A_REPORT.md) uses genuine Groq requests and simulated consent. It covers selected scenarios separately from official scoring. The data inspection is separate from M6. Run at least 25 supplied intents through the implemented agent and MCP server, aiming for all 40. Publish the run command and settings, attempted and successful cases, constraint violations, mean tool calls, latency and cost here after a real run. Include a failure analysis and disclose missing measurements.

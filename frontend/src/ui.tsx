@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertCircle, LoaderCircle, Minus, Plus, X } from 'lucide-react'
 import { issue } from './api'
-import { tags } from './types'
+import { tags, type DietInfo } from './types'
+import { dishPhoto, restaurantPhoto, neutral } from './imagery'
 export function Brand() {
   return (
     <Link className="brand flex items-center" to="/">
@@ -11,49 +12,48 @@ export function Brand() {
     </Link>
   )
 }
-export function Food({
-  name,
-  category = '',
+function Photo({
+  src,
+  cover = false,
   className = '',
 }: {
-  name: string
-  category?: string
+  src: string
+  cover?: boolean
   className?: string
 }) {
-  const [failed, setFailed] = useState(false)
-  const categories: [RegExp, string][] = [
-    [/dosa|uttapam/i, 'dosa'],
-    [/idli|vada|upma/i, 'idli'],
-    [/biryani/i, 'feast'],
-    [/rice|pulao|khichdi/i, 'rice'],
-    [/noodles|hakka|chow/i, 'noodles'],
-    [/prawn|shrimp/i, 'prawn'],
-    [/chaat|puri|pav|samosa/i, 'chaat'],
-    [/jamun|kheer|custard|kulfi|halwa/i, 'dessert'],
-    [/salad|bowl/i, 'salad'],
-    [/masala|curry|paneer|chole|dal /i, 'curry'],
-  ]
-  const defaults: Record<string, string> = {
-    'South Indian': 'dosa',
-    Chinese: 'noodles',
-    'Street Food': 'chaat',
-    Healthy: 'salad',
-    Biryani: 'feast',
-    'North Indian': 'curry',
-    Desserts: 'dessert',
-    Seafood: 'prawn',
-  }
-  const src = categories.find(([pattern]) => pattern.test(name))?.[1] || defaults[category]
+  const [failed, setFailed] = useState('')
+  const fallback = failed === src || src === neutral
   return (
     <img
-      className={'food ' + className}
+      className={(cover ? 'cover ' : 'food ') + className}
       loading="lazy"
-      src={failed || !src ? '/genie.svg' : '/food/' + src + '.webp'}
+      decoding="async"
+      width={cover ? 376 : 305}
+      height={cover ? 248 : 305}
+      src={fallback ? neutral : src}
       alt=""
-      title="Representative image"
-      onError={() => setFailed(true)}
+      title={
+        fallback
+          ? 'Photo unavailable'
+          : cover
+            ? 'Representative restaurant image'
+            : 'Representative dish image'
+      }
+      onError={fallback ? undefined : () => setFailed(src)}
     />
   )
+}
+export function Food({
+  item,
+  className,
+}: {
+  item: Pick<DietInfo, 'veg_type'> & { name: string }
+  className?: string
+}) {
+  return <Photo src={dishPhoto(item.name, item.veg_type)} className={className} />
+}
+export function RestaurantImage({ id, cuisine }: { id: string; cuisine: string }) {
+  return <Photo src={restaurantPhoto(id, cuisine)} cover />
 }
 export function Notice({ children, retry }: { children: ReactNode; retry?: () => void }) {
   return (

@@ -112,6 +112,43 @@ def update_limits(state, text):
     return limits
 
 
+# Search is a substring operation on names. A cuisine or meal label can
+# otherwise turn a well-constrained request into a spurious empty result.
+CUISINES = ("Biryani", "Chinese", "Desserts", "Healthy", "North Indian",
+            "Seafood", "South Indian", "Street Food")
+CUISINE_NAMES = {s.casefold(): s for s in CUISINES} | {"dessert": "Desserts"}
+
+
+def catalogue_terms(args, rules):
+    """Move category-only terms into typed filters, preserving specific names."""
+    fields = dict(args)
+    generic = {"meal", "meals", "lunch", "dinner", "breakfast", "food", "snack", "snacks",
+               "light", "something", "anything", "dish", "dishes", "options", "friendly"}
+    if rules.diet in ("jain", "veg"):
+        generic.update({"vegetarian", "veg"})
+    if rules.diet == "jain":
+        generic.add("jain")
+    if rules.min_spice:
+        generic.add("spicy")
+    for key in ("cuisine", "query", "dish_name"):
+        term = (fields.get(key) or "").casefold().strip()
+        if not term:
+            continue
+        words = term.replace("-", " ")
+        for tag in rules.exclude_allergens:
+            words = re.sub(rf"\b(?:{TAGS[tag]}) free\b", "", words)
+        if set(words.split()) <= generic:
+            del fields[key]
+        elif term in CUISINE_NAMES:
+            cuisine = CUISINE_NAMES[term]
+            if key == "cuisine":
+                fields[key] = cuisine
+            elif cuisine != "Biryani" and fields.get("cuisine") in (None, cuisine):
+                del fields[key]
+                fields["cuisine"] = cuisine
+    return fields
+
+
 def named_search(text):
     """Keep both halves of a 'find a dish at a restaurant' request on every read."""
     match = re.search(r"\b(?:at|from)\s+(?!most\b)([^,.!?]{1,120})", text)

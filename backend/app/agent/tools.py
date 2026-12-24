@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 
 from jsonschema import Draft202012Validator
 
-from app.agent.policy import clean
+from app.agent.policy import CUISINES, clean
 from app.agent.provider import Stop
 from app.mcp.client import connect
 
@@ -29,13 +29,25 @@ def definitions(tools, allowed):
             return value
         if "$ref" in value:
             value = {**defs[value["$ref"].split("/")[-1]], **value}
-        return {k: inline(v, defs) for k, v in value.items() if k not in ("$defs", "$ref", "title")}
+        # Offer omission for optional filters. The SDK still validates the complete
+        # original schema, including nullable alternatives and all bounds.
+        choices = value.get("anyOf", [])
+        if len(choices) == 2 and choices[1] == {"type": "null"}:
+            return inline(choices[0], defs)
+        return {k: inline(v, defs) for k, v in value.items()
+                if k not in ("$defs", "$ref", "title", "default", "description")}
 
     result = []
     for name, tool in tools.items():
         if name in allowed and name in OFFICIAL - COORDINATED:
             schema = tool.input_schema
             params = inline(schema, schema.get("$defs", {}))
+            if name in ("search_restaurants", "get_menu"):
+                # The same six filters are already exposed as top-level fields.
+                fields = params["properties"]
+                nested = fields.get("limits", {}).get("properties", {})
+                if nested and nested.keys() <= fields.keys():
+                    del fields["limits"]
             if name == "add_to_cart":
                 # Groq uses the merged form properties. Retain variant validation at dispatch.
                 params.pop("anyOf", None)
@@ -84,9 +96,13 @@ def validate(tools, name, args):
 
 
 def public_args(args):
-    return {k: v for k, v in clean(args).items() if k in (
+    safe = {k: v for k, v in clean(args).items() if k in (
         "action", "quantity", "dish_id", "replace_dish_id", "restaurant_id", "sort", "limit",
-        "max_total", "max_price", "max_eta_minutes", "min_spice", "max_spice", "min_rating")}
+        "max_total", "max_price", "max_eta_minutes", "min_spice", "max_spice", "min_rating",
+        "diet", "veg_only", "open_only", "is_open", "exclude_allergens", "limits")}
+    if args.get("cuisine") in CUISINES:
+        safe["cuisine"] = args["cuisine"]
+    return safe
 
 
 async def call(run, name, args):
@@ -145,6 +161,7 @@ async def call(run, name, args):
         if error is None:
             return payload
         if name in READS and error.retryable and not attempt:
+            metrics["retries"] = metrics.get("retries", 0) + 1
             await pause(attempt)
             continue
         raise error

@@ -519,7 +519,47 @@ dialog.right {
   color: var(--accent);
 }
 .catalogue {
+  width: min(1440px, 94%);
   padding: 40px 0 85px;
+}
+.venue-header {
+  display: grid;
+  grid-template-columns: minmax(260px, 32%) 1fr;
+  margin-top: 18px;
+  overflow: hidden;
+}
+.venue-header .cover {
+  min-height: 205px;
+  height: 100%;
+  max-height: 238px;
+}
+.venue-copy {
+  padding: clamp(18px, 2.2vw, 34px);
+  align-self: center;
+}
+.venue-eta {
+  margin-top: 10px;
+}
+.place {
+  color: var(--ink);
+  flex-wrap: wrap;
+}
+.item-line > :nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.item-line .thumb,
+.venue-link .cover {
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  flex: none;
+  padding: 0;
+}
+.venue-link .cover {
+  width: 36px;
+  height: 36px;
 }
 .catalogue h1 {
   margin: 14px 0;
@@ -577,17 +617,23 @@ dialog.right {
 }
 .cards {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 22px;
+  gap: clamp(14px, 1.4vw, 22px);
 }
-.food {
+.food,
+.cover {
   width: 100%;
-  height: 185px;
+  height: auto;
+  aspect-ratio: 16 / 9;
   object-fit: cover;
   background: var(--peach);
 }
-.food[src$='.svg'] {
+.food {
+  aspect-ratio: 5 / 3;
+}
+.food[src$='.svg'],
+.cover[src$='.svg'] {
   object-fit: contain;
-  padding: 28px;
+  padding: 10%;
 }
 .restaurant,
 .dish {
@@ -616,7 +662,16 @@ dialog.right {
 }
 .restaurant .link {
   justify-content: space-between;
-  margin-top: 6px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.dish-info .row {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.restaurant .stats {
+  gap: 6px 12px;
 }
 .restaurant .muted,
 .restaurant p {
@@ -656,12 +711,14 @@ dialog.right {
 }
 .recommend {
   display: grid;
-  grid-template-columns: 30% 1fr;
+  grid-template-columns: 30% minmax(0, 1fr);
+  align-items: center;
 }
-.recommend img {
-  height: 100%;
-  position: absolute;
-  width: 30%;
+.recommend > .food {
+  aspect-ratio: 1;
+  padding: 6%;
+  border-radius: 15%;
+  background: white;
 }
 .recommend .dish-info {
   grid-column: 2;
@@ -713,6 +770,11 @@ dialog.right {
   margin-left: auto;
   font-size: 12px;
 }
+@media (min-width: 1320px) {
+  .cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
 @media (max-width: 1110px) {
   .workspace {
     display: flex;
@@ -732,11 +794,13 @@ dialog.right {
   .app-bar {
     gap: 12px;
   }
-  .cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .messages {
     max-width: 710px;
+  }
+}
+@media (max-width: 980px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 700px) {
@@ -823,7 +887,24 @@ dialog.right {
     font-size: 13px;
   }
   .catalogue {
+    width: 92%;
     padding-top: 24px;
+  }
+  .venue-header,
+  .recommend {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .venue-header .cover,
+  .recommend > .food {
+    min-height: 0;
+    height: 156px;
+    padding: 0;
+    border-radius: 0;
+  }
+  .profile .row {
+    flex-wrap: wrap;
   }
   .orders > .row {
     flex-wrap: wrap;

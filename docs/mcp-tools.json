@@ -345,11 +345,12 @@
             "enum": [
               "rating",
               "price",
-              "eta"
+              "eta",
+              "distance"
             ],
             "title": "Sort",
             "type": "string",
-            "description": "Highest rating, lowest qualifying price or shortest qualifying ETA first."
+            "description": "Rank all matches before paging by rating, price, ETA or straight-line distance (nearest first). Ties use restaurant ID."
           },
           "limit": {
             "default": 10,
@@ -1130,12 +1131,29 @@
               "approximate_location": {
                 "title": "Approximate Location",
                 "type": "boolean"
+              },
+              "distance_km": {
+                "title": "Distance Km",
+                "type": "number"
+              },
+              "eta_minutes": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Eta Minutes"
               }
             },
             "required": [
               "restaurant",
               "dishes",
-              "approximate_location"
+              "approximate_location",
+              "distance_km",
+              "eta_minutes"
             ],
             "title": "Menu",
             "type": "object"

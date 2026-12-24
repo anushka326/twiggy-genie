@@ -17,7 +17,10 @@ function Preferences({
   busy: boolean
 }) {
   const [allergens, setTags] = useState(initial?.allergens || [])
-  const [geo, setGeo] = useState({ lat: String(initial?.lat ?? ''), lng: String(initial?.lng ?? '') })
+  const [geo, setGeo] = useState({
+    lat: String(initial?.lat ?? ''),
+    lng: String(initial?.lng ?? ''),
+  })
   const [help, setHelp] = useState('')
   function locate() {
     if (!navigator.geolocation) {
@@ -52,7 +55,17 @@ function Preferences({
       <div className="pair">
         <label>
           City
-          <select name="city" defaultValue={initial?.city || ''} required>
+          <select
+            name="city"
+            defaultValue={initial?.city || ''}
+            required
+            onChange={() => {
+              setGeo({ lat: '', lng: '' })
+              setHelp(
+                'Enter the delivery pin for this city. Address text alone cannot set the pin.',
+              )
+            }}
+          >
             <option value="" disabled>
               Choose city
             </option>
@@ -88,7 +101,7 @@ function Preferences({
       <div className="row">
         <span className="muted">Coordinates for delivery estimates</span>
         <button className="link" type="button" onClick={locate}>
-          <LocateFixed size={15} /> Use my location
+          <LocateFixed size={15} /> Use my current location
         </button>
       </div>
       <div className="pair">
@@ -108,7 +121,8 @@ function Preferences({
         ))}
       </div>
       <small role="status">
-        {help || 'Enter decimal coordinates from your map pin or use your current location.'}
+        {help ||
+          'Use decimal coordinates from your delivery pin. Update the pin when your address changes.'}
       </small>
       <label>
         Diet
@@ -147,7 +161,12 @@ function ProfileForm() {
       cache.setQueryData([profileUrl], p)
       cache.invalidateQueries({ queryKey: [cartUrl] })
       cache.invalidateQueries({ queryKey: ['history'] })
-      cache.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith('/api/restaurants') })
+      cache.removeQueries({
+        predicate: (q) => !q.isActive() && String(q.queryKey[0]).startsWith('/api/restaurants'),
+      })
+      cache.invalidateQueries({
+        predicate: (q) => String(q.queryKey[0]).startsWith('/api/restaurants'),
+      })
       setSaved(true)
     } catch (e) {
       setError(issue(e))

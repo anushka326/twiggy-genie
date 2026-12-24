@@ -17,7 +17,9 @@ Use visible labels, text descriptions of diet and availability, and explicit war
 
 ## Representative imagery
 
-The dataset provides no restaurant photography. The original generated images illustrate categories only. [Food](../frontend/src/ui.tsx) maps recognisable names and cuisine to local WebP images and falls back to the brand illustration. The hero is eager-loaded. Catalogue images are lazy-loaded and decorative beside their textual labels. Actual items can look different. No business branding or partnerships are implied.
+The dataset provides no restaurant photography. In Phase 5C [Food and RestaurantImage](../frontend/src/ui.tsx) use a shared [registry](../frontend/src/imagery.ts) with separate local WebP collections for dishes and venues. See the [inventory](DISH_IMAGE_INVENTORY.md) and [source prompts](IMAGE_PROMPTS.md). Exact dish identities require the correct dietary class. Missing or failed assets show a neutral bowl. Venue photos are representative interiors and storefronts. No business branding or partnership is implied. Catalogue images load lazily beside text labels. The hero remains eager-loaded.
+
+## Original Phase 5B assets
 
 The built-in image generation tool produced a square hero and a single nine-panel editorial contact sheet. Sharp was used locally to export optimized WebP assets, without a runtime dependency. The final assets live under [frontend/public/food](../frontend/public/food/). The hero is `feast.webp`. In reading order the gallery contains `dosa.webp`, `curry.webp`, `noodles.webp`, `chaat.webp`, `salad.webp`, `dessert.webp`, `prawn.webp`, `idli.webp` and `rice.webp`.
 

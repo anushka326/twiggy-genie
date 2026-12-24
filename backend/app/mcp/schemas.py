@@ -70,7 +70,8 @@ DESCRIPTIONS = {
     "min_rating": "Minimum restaurant rating out of five.",
     "open_only": "Exclude closed restaurants by default.",
     "is_open": "Explicit availability filter overriding open_only. False selects closed listings.",
-    "sort": "Highest rating, lowest qualifying price or shortest qualifying ETA first.",
+    "sort": "Rank all matches before paging by rating, price, ETA or straight-line distance (nearest first)."
+            " Ties use restaurant ID.",
     "limit": "Maximum restaurants to return per page (1 to 20).",
     "offset": "Number of ranked restaurants to skip.",
     "action": "Default add. Set needs quantity, remove omits it, replace needs the old ID. Clear alone empties the cart.",

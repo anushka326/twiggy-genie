@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { useParams, Link, useSearchParams } from 'react-router-dom'
 import {
   Clock3,
+  MapPin,
+  Navigation,
   Flame,
   Plus,
   Search,
@@ -10,8 +12,17 @@ import {
   ArrowLeft,
   ArrowRight,
 } from 'lucide-react'
-import { Allergens, Food, Problem, Skeleton, Stepper, tagName } from './ui'
-import { type Card, type Dish, type Limits, type Menu, type Results, diets, type Diet } from './types'
+import { Allergens, Food, RestaurantImage, Problem, Skeleton, Stepper, tagName } from './ui'
+import { distanceLabel } from './imagery'
+import {
+  type Card,
+  type Dish,
+  type Limits,
+  type Menu,
+  type Results,
+  diets,
+  type Diet,
+} from './types'
 import { inr } from './api'
 import { useShop, useGet, useProfile, menuPath } from './state'
 const cuisines = [
@@ -24,9 +35,33 @@ const cuisines = [
   'Desserts',
   'Seafood',
 ]
+function Location({
+  city,
+  km,
+  approximate,
+}: {
+  city?: string
+  km?: number
+  approximate?: boolean
+}) {
+  return (
+    <div className="stats place">
+      <span>
+        <MapPin />
+        {city || 'City unavailable'}
+      </span>
+      <span>
+        <Navigation />
+        {distanceLabel(km)}
+        {approximate ? ' from estimated city pin' : ''}
+      </span>
+    </div>
+  )
+}
 export function DishCard({
   dish,
   category,
+  profileVersion,
   closed = false,
   send,
   limits,
@@ -34,6 +69,7 @@ export function DishCard({
 }: {
   dish: Dish | Card
   category: string
+  profileVersion?: number
   closed?: boolean
   send?: (m: string) => void
   limits?: Limits
@@ -41,9 +77,11 @@ export function DishCard({
 }) {
   const { edit, busy } = useShop()
   const [qty, set] = useState(1)
+  const historical =
+    'restaurant' in dish && profileVersion !== undefined && dish.profile_version !== profileVersion
   return (
     <article className={'dish panel ' + (send ? 'recommend' : '')}>
-      <Food name={dish.name} category={category} />
+      <Food item={dish} />
       <div className="dish-info stack">
         <div className="row">
           <span className={'diet ' + dish.veg_type}>
@@ -54,19 +92,36 @@ export function DishCard({
         </div>
         <h3>{dish.name}</h3>
         {'restaurant' in dish && (
-          <Link className="link" to={'/restaurant/' + dish.restaurant_id}>
-            {dish.restaurant} · {category} <ArrowRight size={14} />
-          </Link>
+          <>
+            <Link className="link venue-link" to={'/restaurant/' + dish.restaurant_id}>
+              <RestaurantImage id={dish.restaurant_id} cuisine={category} />
+              {dish.restaurant} · {category} <ArrowRight size={14} />
+            </Link>
+            {historical ? (
+              <small>Saved suggestion. Open the menu for current estimates.</small>
+            ) : (
+              <>
+                <Location
+                  city={dish.city}
+                  km={dish.distance_km}
+                  approximate={dish.approximate_location}
+                />
+                <small>Approximate straight-line distance</small>
+              </>
+            )}
+          </>
         )}
         <div className="stats">
           <span>
             <Star />
             {dish.rating}
           </span>
-          <span>
-            <Clock3 />
-            {dish.eta_minutes} min
-          </span>
+          {!historical && (
+            <span>
+              <Clock3 />
+              {dish.eta_minutes} min
+            </span>
+          )}
           <span>
             <Flame />
             {dish.spice_level}/5
@@ -146,7 +201,8 @@ function Browse() {
   const menuId = id ? menuPath(id) : ''
   const restaurant = useGet<Menu>(id ? menuId + '?' + filters : '')
   const page = Number(params.get('offset') || 0)
-  filters.set('limit', '9')
+  const pageSize = 12
+  filters.set('limit', String(pageSize))
   const list = useGet<Results>(id ? '' : '/api/restaurants?' + filters)
   const result = id ? restaurant : list
   const venue = restaurant.data?.restaurant
@@ -182,21 +238,46 @@ function Browse() {
           {p?.city} · Change city
         </Link>
       </div>
-      <h1>{id ? venue?.name || 'Restaurant menu' : 'Discover restaurants'}</h1>
-      {venue && (
-        <div className="stats">
-          <span>{venue.cuisine}</span>
-          <span>
-            <Star />
-            {venue.rating}
-          </span>
-          <span>
-            {venue.is_open ? 'Open' : 'Closed'} · {venue.open_hours}
-          </span>
-        </div>
+      {venue ? (
+        <header className="venue-header panel">
+          <RestaurantImage id={venue.id} cuisine={venue.cuisine} />
+          <div className="venue-copy">
+            <div className="stats">
+              <span className="overline">{venue.cuisine}</span>
+              <span>
+                <Star />
+                {venue.rating}
+              </span>
+              <span>
+                {venue.is_open ? 'Open' : 'Closed'} · {venue.open_hours}
+              </span>
+            </div>
+            <h1>{venue.name}</h1>
+            <Location
+              city={venue.city}
+              km={restaurant.data?.distance_km}
+              approximate={restaurant.data?.approximate_location}
+            />
+            <div className="stats venue-eta">
+              <span>
+                <Clock3 />
+                {!venue.is_open
+                  ? 'Delivery unavailable'
+                  : restaurant.data?.eta_minutes != null
+                    ? 'From ' + restaurant.data.eta_minutes + ' min'
+                    : 'No matching ETA'}
+              </span>
+              <span>Exact address and locality unavailable</span>
+            </div>
+          </div>
+        </header>
+      ) : (
+        <h1>{id ? 'Restaurant menu' : 'Discover restaurants'}</h1>
       )}
       <p className="muted">
-        Filtered by your profile. Photos are representative. Allergen checks use catalogue tags.
+        Approximate straight-line distances from your delivery pin.{' '}
+        {!id && 'The catalogue omits street addresses and localities. '}
+        Photos are representative. Your profile filters apply.
       </p>
       <div className="filters panel">
         <div className="search-row">
@@ -228,6 +309,7 @@ function Browse() {
                 onChange={(e) => field('sort', e.target.value)}
               >
                 <option value="rating">Top rated</option>
+                <option value="distance">Nearest first</option>
                 <option value="eta">Fastest first</option>
                 <option value="price">Lowest price</option>
               </select>
@@ -242,10 +324,17 @@ function Browse() {
           <div className="filter-grid">
             <label>
               Diet
-              <select value={params.get('diet') || ''} onChange={(e) => field('diet', e.target.value)}>
+              <select
+                value={params.get('diet') || ''}
+                onChange={(e) => field('diet', e.target.value)}
+              >
                 <option value="">Your profile</option>
                 {Object.entries(diets).map(([k, v]) => (
-                  <option key={k} value={k} disabled={!!p && sets.indexOf(k) > sets.indexOf(p.diet)}>
+                  <option
+                    key={k}
+                    value={k}
+                    disabled={!!p && sets.indexOf(k) > sets.indexOf(p.diet)}
+                  >
                     {v}
                   </option>
                 ))}
@@ -319,7 +408,7 @@ function Browse() {
                       key={r.id}
                       to={'/restaurant/' + r.id + '?' + carry}
                     >
-                      <Food name={d.name} category={r.cuisine} />
+                      <RestaurantImage id={r.id} cuisine={r.cuisine} />
                       <span className="availability">{r.is_open ? 'Open' : 'Closed'}</span>
                       <div className="stack">
                         <div className="row">
@@ -330,13 +419,24 @@ function Browse() {
                           </span>
                         </div>
                         <span className="muted">
-                          {r.cuisine} · From {inr(min_price)} · {eta_minutes} min+
+                          {r.cuisine} · From {inr(min_price)}
                         </span>
-                        <p>
-                          {d.name} · {inr(d.price)}
-                        </p>
+                        <Location
+                          city={r.city}
+                          km={d.distance_km}
+                          approximate={list.data?.approximate_location}
+                        />
+                        <div className="stats">
+                          <span>
+                            <Clock3 />
+                            {r.is_open ? 'From ' + eta_minutes + ' min' : 'Delivery unavailable'}
+                          </span>
+                          <span>
+                            {matching_dishes} matching {matching_dishes === 1 ? 'dish' : 'dishes'}
+                          </span>
+                        </div>
                         <span className="row link">
-                          View menu · {matching_dishes} matches <ArrowRight size={17} />
+                          View menu <ArrowRight size={17} />
                         </span>
                       </div>
                     </Link>
@@ -347,7 +447,8 @@ function Browse() {
             <div className="empty">
               <h2>No matches here</h2>
               <p>
-                Try a different search or clear extra filters. Your profile restrictions stay active.
+                Try a different search or clear extra filters. Your profile restrictions stay
+                active.
               </p>
             </div>
           )}
@@ -356,15 +457,15 @@ function Browse() {
               <button
                 className="outline"
                 disabled={!page}
-                onClick={() => field('offset', String(Math.max(0, page - 9)))}
+                onClick={() => field('offset', String(Math.max(0, page - pageSize)))}
               >
                 Previous
               </button>
               {list.data.total_matches} results
               <button
                 className="outline"
-                disabled={page + 9 >= list.data.total_matches}
-                onClick={() => field('offset', String(page + 9))}
+                disabled={page + pageSize >= list.data.total_matches}
+                onClick={() => field('offset', String(page + pageSize))}
               >
                 Next
               </button>

@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { api, issue, chats, inr } from './api'
 import { ShopContext, useShop, useGet, useProfile, useVenue, cartUrl, type Change } from './state'
-import { Brand, Loading, Modal, Problem, Stepper, tagName } from './ui'
+import { Brand, Food, Loading, Modal, Problem, Stepper, tagName } from './ui'
 import { diets, type Cart, type Chat } from './types'
 export function Budget({ cart, budget }: { cart: Cart; budget: number }) {
   const cap = cart.limits.max_total ?? budget,
@@ -92,7 +92,8 @@ export function CartPanel({ close }: { close?: () => void }) {
           )}
           {cart.items.map((i) => (
             <div className="cart-line" key={i.dish_id}>
-              <div className="row">
+              <div className="row item-line">
+                <Food item={i} className="thumb" />
                 <b>{i.name}</b>
                 <b>{inr(i.subtotal)}</b>
               </div>
@@ -117,8 +118,8 @@ export function CartPanel({ close }: { close?: () => void }) {
           ))}
           {cart.blocked_by && (
             <p role="alert" className="danger">
-              Checkout blocked · {cart.blocked_by.replaceAll('_', ' ').toLowerCase()}. Remove affected
-              items.
+              Checkout blocked · {cart.blocked_by.replaceAll('_', ' ').toLowerCase()}. Remove
+              affected items.
             </p>
           )}
           <div className="row muted">
@@ -258,7 +259,9 @@ export default function Shell({ logout }: { logout: () => void }) {
           <Link to="/profile" className="prefs">
             <span>{diets[p.diet]}</span>
             <span>
-              {p.allergens.length ? 'Avoid ' + p.allergens.map(tagName).join(', ') : 'No exclusions'}
+              {p.allergens.length
+                ? 'Avoid ' + p.allergens.map(tagName).join(', ')
+                : 'No exclusions'}
             </span>
             <span>{inr(p.budget)} budget</span>
           </Link>

@@ -15,6 +15,7 @@ export function explain(f: Failure) {
   if (f.code === 'BUDGET_EXCEEDED' && d?.total != null && d.budget != null && d.difference != null)
     return `${inr(d.total)} exceeds your ${inr(d.budget)} budget by ${inr(d.difference)}. Try fewer items.`
   const messages: Record<string, string> = {
+    LOCATION_REQUIRED: 'Check your city and delivery coordinates in Preferences.',
     DIET_CONFLICT: 'This dish conflicts with your diet. Pick a different dish.',
     ALLERGEN_CONFLICT: 'This dish includes an excluded allergen. Choose another dish.',
     RESTAURANT_CLOSED: 'This restaurant is closed. Choose an open restaurant.',

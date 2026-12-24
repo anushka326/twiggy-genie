@@ -23,7 +23,15 @@ import { CartPanel } from './Shell'
 import { Modal, Loading, Notice, Problem, time } from './ui'
 import { DishCard } from './Catalogue'
 import { Tracking } from './Orders'
-import { Approval, currentPrompt, mergeRuns, PreviewCard, Progress, toTurn, Traces } from './ChatParts'
+import {
+  Approval,
+  currentPrompt,
+  mergeRuns,
+  PreviewCard,
+  Progress,
+  toTurn,
+  Traces,
+} from './ChatParts'
 const suggestions = [
   { text: 'Find vegetarian food under ₹400.', icon: Leaf },
   { text: 'Something spicy within 30 minutes.', icon: Flame },
@@ -117,7 +125,11 @@ function Sidebar({ cid, close }: { cid?: string; close: () => void }) {
           <button className="link" disabled={!page} onClick={() => setPage(page - 1)}>
             Newer
           </button>
-          <button className="link" disabled={list.data?.length !== 20} onClick={() => setPage(page + 1)}>
+          <button
+            className="link"
+            disabled={list.data?.length !== 20}
+            onClick={() => setPage(page + 1)}
+          >
             Older
           </button>
         </div>
@@ -189,7 +201,8 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
       abort.current?.abort()
     }
   }, [cid])
-  const blocked = busy || cartBusy || (!!cid && (!h || h.state.stage === 'RUNNING' || !!history.error))
+  const blocked =
+    busy || cartBusy || (!!cid && (!h || h.state.stage === 'RUNNING' || !!history.error))
   const runs = mergeRuns([...older, ...(h?.runs || [])], live)
   const lastId = runs.at(-1)?.event_id
   const sendTurn = useCallback(
@@ -316,7 +329,12 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
             {health.error ? 'Offline' : health.data ? 'API online' : 'Connecting'}
           </small>
           {cid && (
-            <button className="icon" aria-label="Reload conversation" onClick={retry} disabled={busy}>
+            <button
+              className="icon"
+              aria-label="Reload conversation"
+              onClick={retry}
+              disabled={busy}
+            >
               <RefreshCw size={15} />
             </button>
           )}
@@ -382,6 +400,7 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
                         <DishCard
                           key={e.sequence}
                           category={e.data.cuisine}
+                          profileVersion={profile?.version}
                           dish={e.data}
                           send={send}
                           disabled={blocked}
@@ -400,7 +419,12 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
                       )
                     if (e.type === 'order_placed' || e.type === 'order_status')
                       return last && cid && !busy ? (
-                        <Tracking key={e.sequence} id={e.data.order_id} cid={cid} initial={e.data} />
+                        <Tracking
+                          key={e.sequence}
+                          id={e.data.order_id}
+                          cid={cid}
+                          initial={e.data}
+                        />
                       ) : (
                         <Link key={e.sequence} className="link" to={'/orders/' + e.data.order_id}>
                           View order →
@@ -435,7 +459,9 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
                         }}
                       />
                     ) : (
-                      <Notice>Preview expired or changed. Refresh your cart and review again.</Notice>
+                      <Notice>
+                        Preview expired or changed. Refresh your cart and review again.
+                      </Notice>
                     ))}
                 </div>
               </section>
