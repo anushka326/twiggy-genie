@@ -177,3 +177,10 @@ $py = ".\backend\.venv\Scripts\python.exe"
 All 55 Phase 3 backend tests passed in 451.21 seconds, including the 27 previous checks. Live HTTP verification exercised two simultaneous checkout requests on independent connections. Exactly one order was placed and the duplicate returned 409. See [the Phase 3 report](docs/PHASE_3_REPORT.md) for the full results. These checks are separate from M6.
 
 On 22 December 2026, all 27 Phase 2 Pytest tests passed in 96.42 seconds. The real Uvicorn HTTP smoke test also passed. See [Phase 2 results](docs/PHASE_2_REPORT.md) for the earlier connectivity failures, test isolation and known limits.
+
+
+## Project attribution
+
+[![Maintainer](https://img.shields.io/badge/Maintainer-Anushka%20Pise-blue)](https://github.com/anushka326)
+
+Canonical repository: [anushka326/twiggy-genie](https://github.com/anushka326/twiggy-genie). See [copyright and attribution](COPYRIGHT.md) for ownership scope and contributor credits.
