@@ -149,6 +149,22 @@ def catalogue_terms(args, rules):
     return fields
 
 
+def filters_only(text, limits):
+    """Allow a local search only when every constraint is already enforced."""
+    if not limits.get("diet") and not limits.get("exclude_allergens"):
+        return False
+    rest = text
+    for tag in limits.get("exclude_allergens", []):
+        rest = re.sub(rf"\b(?:{TAGS[tag]})\b", "", rest)
+    if limits.get("diet") in ("jain", "veg"):
+        rest = re.sub(r"\b(?:veg|vegetarian)\b", "", rest)
+    if limits.get("diet") == "jain":
+        rest = re.sub(r"\bjain\b", "", rest)
+    rest = re.sub(r"\b(?:please|show|find|me|food|options|dishes|something|meal|without|no|free|of|and|avoid)\b",
+                  "", rest)
+    return not rest.strip(" ,-.!?")
+
+
 def named_search(text):
     """Keep both halves of a 'find a dish at a restaurant' request on every read."""
     match = re.search(r"\b(?:at|from)\s+(?!most\b)([^,.!?]{1,120})", text)

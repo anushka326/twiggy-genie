@@ -11,6 +11,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agent.policy import safe_text
+from app.agent.recall import wants_memory
+from app.services import memory as tastes_service
 from app.core.errors import ApiError, unauthorized
 from app.core.security import authenticate
 from app.models.chat import AgentRun, Conversation
@@ -29,6 +31,8 @@ class Work:
     profile: dict
     history: list
     pending: dict | None = field(default=None, repr=False)
+    memory: tastes_service.Memory | None = field(default=None, repr=False)
+    memory_edit: object = field(default=None, repr=False)
 
 
 def info(chat):
@@ -119,6 +123,13 @@ class Store:
         public = dict(city=profile.city, diet=profile.diet, allergens=profile.allergens,
                       budget=profile.budget, version=profile.version)
         state = {**chat.state}
+        state.pop("usual", None)  # Legacy first-line hint is superseded by owner history.
+        # A profile edit changes eligibility and distance. Keep receipts and
+        # conversation limits, but don't resolve "the first one" from an old pin.
+        if state.get("profile_version") != profile.version:
+            for key in ("options", "focus", "restaurant"):
+                state.pop(key, None)
+        state["profile_version"] = profile.version
         pending = None
         if chat.pending and not chat.active_run:
             try:
@@ -139,7 +150,8 @@ class Store:
                             .order_by(AgentRun.sequence.desc())
                             .limit(self.config.agent_max_context_messages // 2)).all()
         for row in reversed(recent):
-            if row.response:
+            if (row.response and row.response.get("state", {}).get("profile_version") == profile.version
+                    and not row.response.get("metrics", {}).get("memory")):
                 history.extend([{"role": "user", "content": row.message[:400]},
                                 {"role": "assistant", "content": row.response["message"][:450]}])
         rid = uuid4()
@@ -151,13 +163,16 @@ class Store:
         chat.state = {**state, "stage": "RUNNING", "prompt": None}
         db.add(AgentRun(id=rid, conversation_id=cid, event_id=data.event_id,
                         sequence=chat.sequence, message=message, reply_to_prompt_id=data.reply_to_prompt_id))
+        tastes = tastes_service.snapshot(db, uid) if wants_memory(message) else None
         return Work(cid, rid, data.event_id, message, data.reply_to_prompt_id,
-                    state, public, history, pending)
+                    state, public, history, pending, tastes)
 
     def finish(self, db, work, result):
         chat = db.get(Conversation, work.conversation_id, with_for_update=True)
         if chat is None or chat.active_run != work.run_id:
             raise ApiError(409, "RUN_EXPIRED", "This run lost its reservation. Check history.")
+        if work.memory_edit is not None:
+            tastes_service.update(db, chat.user_id, None if work.memory_edit == "clear" else work.memory_edit)
         chat.state = work.state
         if work.pending:
             payload = dict(work.pending, owner=str(chat.user_id), conversation=str(chat.id),

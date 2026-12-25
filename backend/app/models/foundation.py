@@ -86,6 +86,17 @@ class Dish(Base):
     )
 
 
+class FoodMemory(Base):
+    __tablename__ = "food_memory"
+    user_id: Mapped[UUID] = mapped_column(sa.ForeignKey("twiggy.users.id", ondelete="CASCADE"), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(server_default=sa.true())
+    cuisine: Mapped[str | None]
+    spice: Mapped[str | None]
+    learn_after: Mapped[datetime | None]
+    updated_at: Mapped[datetime] = mapped_column(server_default=sa.func.now())
+    __table_args__ = (sa.CheckConstraint("spice IN ('mild','medium','spicy')", name="memory_spice"),)
+
+
 class User(Base):
     __tablename__ = "users"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)

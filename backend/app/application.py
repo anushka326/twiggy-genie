@@ -28,7 +28,7 @@ from app.core.config import Settings, load_settings
 from app.core.database import build_engine, get_session
 from app.core.errors import ApiError
 from app.mcp.server import PATH, CommerceMCP
-from app.models.foundation import Dish, Restaurant, User, Profile
+from app.models.foundation import Dish, FoodMemory, Restaurant, User, Profile
 from app.models.commerce import Cart, CartItem, CartRequest, Confirmation, Order, OrderItem, OrderEvent
 
 logger = logging.getLogger("uvicorn.error")
@@ -149,7 +149,7 @@ def create_app(settings: Settings | None = None, engine: Engine | Connection | N
         # Check access to all migrated tables and the presence of the catalogue.
         probes = [select(model).exists() for model in (
             Restaurant, Dish, User, Profile, Cart, CartItem, CartRequest,
-            Confirmation, Order, OrderItem, OrderEvent, Conversation, AgentRun,
+            Confirmation, Order, OrderItem, OrderEvent, Conversation, AgentRun, FoodMemory,
         )]
         present = db.execute(select(*probes)).one()
         if not all(present[:2]):

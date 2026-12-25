@@ -6,8 +6,8 @@ import time
 from datetime import UTC, datetime
 from uuid import uuid5
 
-from app.agent import checkout, policy, prompt, tools
-from app.agent.provider import Call, Stop, Usage
+from app.agent import checkout, language, policy, prompt, recall, tools
+from app.agent.provider import Call, Groq, Stop, Usage
 from app.guardrails.commerce import tighten
 from app.schemas.commerce import Limits
 
@@ -30,6 +30,7 @@ class Run:
         self.allowed = {}
         self.target = self.old = None
         self.empty = False
+        self.hinglish = False
 
     def elapsed(self):
         return round(1000 * (time.monotonic() - self.started), 1)
@@ -86,7 +87,8 @@ class Run:
                 opened = self.elapsed()
                 async with tools.session(self.config, token) as (self.client, self.tools):
                     self.metrics["session_setup_ms"] = round(self.elapsed() - opened, 1)
-                    self.say(await self.route())
+                    message = await self.route()
+                    self.say(language.reply(self, message))
         except TimeoutError:
             self.fail(Stop("AGENT_TIMEOUT", "The request timed out. Check your cart or order history.", True))
         except Stop as exc:
@@ -113,12 +115,14 @@ class Run:
         self.outcome = exc.code
         self.emit("error", dict(code=exc.code, message=exc.message, retryable=exc.retryable,
                                 retry_after_seconds=exc.delay))
-        self.say(("\n" if self.parts else "") + exc.message)
+        self.say(("\n" if self.parts else "") + ("Maaf kijiye. " if self.hinglish else "") + exc.message)
 
     async def route(self):
         work, state = self.work, self.work.state
         state.setdefault("stage", "SHOPPING")
-        text = work.message.strip().casefold()
+        raw = work.message.strip().casefold()
+        text, self.hinglish, operation = language.normalize(raw)
+        self.metrics["language"] = "hi-IN" if self.hinglish else "en-IN"
         if policy.approve(text, work.reply, work.pending):
             return await checkout.place(self)
         if policy.YES.fullmatch(text):
@@ -127,9 +131,13 @@ class Run:
             raise Stop("APPROVAL_REQUIRED", "Ask for a fresh checkout preview before approving.")
         checkout.invalidate(work)
         if policy.NO.fullmatch(text):
+            if self.hinglish:
+                return "Theek hai. Koi badlav nahi kiya."
             return "Checkout stopped. Your cart has not been changed."
-        if policy.INJECTION.search(text) or "[redacted]" in text:
+        if policy.INJECTION.search(raw) or "[redacted]" in raw:
             raise Stop("INJECTION_BLOCKED", "I can’t override restrictions, approvals or private credentials.")
+        if self.hinglish and text in ("ambiguous approval", "ambiguous action"):
+            return self.ask("Koi badlav nahi kiya. Kya aap cart dekhna chahenge?")
         if re.search(r"\b(?:save|update|change)\b.*\b(?:profile|address|permanent)\b", text):
             return "Please update your saved delivery details or restrictions in your profile."
         if "if i say yes" in text or "yes" in text and "?" in text:
@@ -145,6 +153,11 @@ class Run:
             cart = (await tools.call(self, "view_cart", {}))["cart"]
             state.pop("uncertain", None)
             return self.cart_reply(cart) + " Check your order history before a new checkout."
+        memory_intent, fields = recall.command(text)
+        if operation:
+            return await language.edit(self, operation)
+        if memory_intent in ("save", "forget"):
+            return await recall.handle(self, memory_intent, fields)
         limits = policy.update_limits(state, text)
         profile = work.profile
         effective = tighten(limits, Limits(diet=profile["diet"], max_total=profile["budget"],
@@ -167,14 +180,15 @@ class Run:
             return await checkout.track(self, text, True)
         if re.search(r"\b(?:where is|where's|track|status|out for delivery|accepted|can i cancel|delivered)\b", text):
             return await checkout.track(self, text, False)
-        self.action = policy.intent(text)
+        self.action = "read" if self.hinglish else policy.intent(text)
         self.requested = policy.quantity(text)
         if self.requested is not None and not 1 <= self.requested <= 99:
             raise Stop("INVALID_ARGUMENTS", "Choose a quantity between 1 and 99.")
         self.text = text
         state["goal"] = self.action
         if self.action == "read" and re.search(r"\b(?:cart|basket|how much will it cost)\b", text):
-            return self.cart_reply((await tools.call(self, "view_cart", {}))["cart"])
+            summary = self.cart_reply((await tools.call(self, "view_cart", {}))["cart"])
+            return ("Aapka cart. " if self.hinglish else "") + summary
         if self.action == "clear" and not re.fullmatch(r"(?:please )?(?:empty|clear) (?:the |my )?cart(?: please)?[.!]*", text):
             return self.ask("Do you want to clear the entire cart?")
         if self.action in ("set", "remove", "replace"):
@@ -213,14 +227,23 @@ class Run:
                         return self.ask("Which dish do you mean?")
         if self.action == "clear":
             return await self.edit({"action": "clear"})
-        if self.action == "read" and re.search(r"\b(?:usual|previously ordered)\b", text):
-            last = state.get("usual")
-            if not last:
-                return self.ask("I don’t have a previous order here. Which dish would you like?")
-            await self.read("search_restaurants", {"dish_id": last})
-            if self.candidates:
-                self.say("From a previous simulated order in this conversation.\n")
+        if self.action == "read" and memory_intent:
+            return await recall.handle(self, memory_intent, fields)
+        # The authenticated MCP server resolves the saved pin. Never put user
+        # coordinates into an LLM request, search argument or trace.
+        if re.fullmatch(r"(?:(?:find|show|suggest|recommend)(?: me)? )?(?:(?:the )?"
+                        r"(?:nearest|nearby|closest) (?:restaurants?|food|dishes|options)"
+                        r"|(?:restaurants?|food|dishes|options) (?:near me|nearby))[.!?]*", text):
+            await self.read("search_restaurants", {"sort": "distance", "open_only": True})
             return self.recommendations()
+        if meal := language.MEAL_QUERY.fullmatch(text):
+            self.metrics["meal"] = meal[1]
+            return await language.meal(self, meal[1])
+        if self.hinglish:
+            args = language.search_args(text)
+            if args is not None:
+                await self.read("search_restaurants", args)
+                return self.recommendations()
         if self.target:
             self.allowed = {"add_to_cart"}
         else:
@@ -322,6 +345,11 @@ class Run:
     async def model(self, messages, functions):
         for attempt in range(2):
             calls, text = [], ""
+            if isinstance(self.provider, Groq):
+                # A shared cooldown short-circuit is not an outbound request.
+                self.provider.check()
+                if not self.config.groq_api_key:
+                    raise Stop("PROVIDER_UNAVAILABLE", "Genie is offline. You can order through Discover.")
             self.metrics["llm_requests"] += 1
             started = self.elapsed()
             try:
@@ -352,6 +380,14 @@ class Run:
                 # tool arguments are handled later and are never re-dispatched.
                 empty_read = (error.code == "INVALID_MODEL_RESPONSE" and not self.metrics["tool_calls"]
                               and self.allowed == {"search_restaurants", "get_menu"})
+                if (error.code == "INVALID_MODEL_RESPONSE" and not calls and not text
+                        and self.action == "read" and not self.rendered):
+                    if self.empty:
+                        self.metrics["fallback"] = "verified_empty"
+                        return [], ""
+                    if attempt and empty_read and policy.filters_only(self.text, self.work.state["limits"]):
+                        self.metrics["fallback"] = "filters_only"
+                        return [], ""
                 if attempt or calls or text or not (error.retryable or empty_read):
                     raise error
                 retry = error
@@ -375,6 +411,14 @@ class Run:
         for _ in range(self.config.agent_max_iterations):
             calls, text = await self.model(messages, functions)
             if not calls:
+                if self.metrics.get("fallback") == "filters_only":
+                    self.say("Genie couldn’t finish planning. Checking your filters directly in the catalogue.\n")
+                    await self.read("search_restaurants", {})
+                if self.metrics.get("fallback") == "verified_empty":
+                    self.say("Genie couldn’t finish planning. The last catalogue search returned no matches. ")
+                    if self.requested and self.requested > 1:
+                        cap = min(self.work.profile["budget"], self.work.state["limits"].get("max_total", 2**31))
+                        self.say(f"For {self.requested} servings your budget allows ₹{cap // self.requested} each. ")
                 if self.candidates or self.empty:
                     return self.recommendations()
                 if self.target:

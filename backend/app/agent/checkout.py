@@ -66,7 +66,6 @@ async def place(run):
         return (f"₹{receipt['total']} exceeds ₹2,000. No order has been placed. "
                 "Do you approve this amount a second time?")
     order = receipt["order"]
-    work.state["usual"] = order["items"][0]["dish_id"]
     work.state.update(stage="ORDER_PLACED", options=[], orders=[
         *work.state.get("orders", [])[-9:], order["order_id"]])
     work.state.pop("focus", None)

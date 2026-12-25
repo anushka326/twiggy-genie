@@ -1,8 +1,11 @@
 """Groq's OpenAI-compatible streaming chat endpoint. No SDK logging or implicit retries."""
 import json
+import math
 import re
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
 from typing import Protocol
 
 import httpx
@@ -34,21 +37,51 @@ class Provider(Protocol):
 
 def retry_delay(value):
     if not value:
-        return None
+        return 60
     try:
-        return max(0, float(value))
+        seconds = float(value)
+        return max(0, seconds) if math.isfinite(seconds) else 60
     except ValueError:
-        return 60  # Conservative fallback for a non-numeric Retry-After.
+        try:
+            return max(0, parsedate_to_datetime(value).timestamp() - time.time())
+        except (TypeError, ValueError, OverflowError, OSError):
+            return 60
+
+
+BUSY = ("Genie is temporarily busy. Your cart and preferences are safe. "
+        "Try again later or continue in Discover.")
+
+
+def status(provider):
+    if not isinstance(provider, Groq):
+        return {"state": "available", "retry_after_seconds": 0}
+    remaining = max(0, math.ceil(provider.until - time.monotonic()))
+    state = "cooldown" if remaining else "available" if provider.config.groq_api_key else "unavailable"
+    return {"state": state, "retry_after_seconds": remaining}
 
 
 class Groq:
     def __init__(self, config):
         self.config = config
+        self.until = 0.0
+        self.last_error = "RATE_LIMITED"
+
+    def check(self):
+        remaining = status(self)["retry_after_seconds"]
+        if remaining:
+            raise Stop(self.last_error, BUSY, True, remaining)
+
+    def block(self, code, delay):
+        deadline = time.monotonic() + delay
+        if deadline >= self.until:
+            self.until, self.last_error = deadline, code
+        return Stop(code, BUSY, True, delay)
 
     async def stream(self, messages, tools):
+        self.check()
         key = self.config.groq_api_key
         if not key:
-            raise Stop("PROVIDER_UNAVAILABLE", "Genie needs a server-side Groq key.")
+            raise Stop("PROVIDER_UNAVAILABLE", BUSY)
         payload = dict(model=self.config.groq_model, messages=messages, stream=True,
                        max_completion_tokens=850, temperature=0.1)
         if tools:
@@ -68,8 +101,24 @@ class Groq:
                 async with client.stream("POST", "https://api.groq.com/openai/v1/chat/completions",
                                          json=payload, headers=headers) as response:
                     if response.status_code == 429:
-                        raise Stop("RATE_LIMITED", "Groq is busy. Please try again later.", True,
-                                   retry_delay(response.headers.get("retry-after")))
+                        raise self.block("RATE_LIMITED", retry_delay(response.headers.get("retry-after")))
+                    if response.status_code in (401, 403):
+                        raise self.block("PROVIDER_AUTH", 300)
+                    if response.status_code == 413:
+                        raise Stop("CONTEXT_LIMIT", "Please shorten the request or start a new conversation.")
+                    if response.status_code in (400, 422):
+                        # Classify only fixed provider codes. Never relay the body.
+                        try:
+                            raw = json.loads(await response.aread())["error"]["code"]
+                        except (ValueError, KeyError, TypeError):
+                            raw = None
+                        if raw == "context_length_exceeded":
+                            raise Stop("CONTEXT_LIMIT", "Please start a shorter conversation.")
+                        if raw == "tool_use_failed":
+                            raise Stop("INVALID_MODEL_RESPONSE", "Genie could not verify a proposed tool call.")
+                        raise Stop("PROVIDER_REQUEST", "Genie could not process that request. Try rephrasing.")
+                    if response.status_code >= 500 and response.headers.get("retry-after"):
+                        raise self.block("PROVIDER_UNAVAILABLE", retry_delay(response.headers["retry-after"]))
                     if not response.is_success:
                         raise Stop("PROVIDER_UNAVAILABLE", "Groq could not process this request.",
                                    response.status_code >= 500)
@@ -103,6 +152,6 @@ class Groq:
         except httpx.TimeoutException:
             raise Stop("PROVIDER_TIMEOUT", "Groq took too long. Try again.", True) from None
         except httpx.HTTPError:
-            raise Stop("PROVIDER_UNAVAILABLE", "Could not reach Groq.", True) from None
+            raise Stop("PROVIDER_NETWORK", BUSY, True) from None
         except (TypeError, ValueError, KeyError, AttributeError):
             raise Stop("INVALID_MODEL_RESPONSE", "Genie could not finish that response safely.") from None

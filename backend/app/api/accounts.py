@@ -13,10 +13,13 @@ from app.schemas.accounts import (
     AuthResponse, Credentials, EvalProfile, EvalToken, Identity, MemberProfile,
     ProfilePatch, ProfileView, Signup,
 )
-from app.services import accounts
+from app.services import accounts, memory
+from app.agent.provider import status
 
 router = APIRouter(prefix="/api", tags=["Accounts"])
-Database = Annotated[Session, Depends(get_session)]
+# These handlers return complete values. Release the transaction before sending
+# the response so a follow-up chat turn never overlaps dependency teardown.
+Database = Annotated[Session, Depends(get_session, scope="function")]
 Bearer = Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))]
 
 
@@ -59,10 +62,37 @@ def whoami(user: Reader):
     return user
 
 
+@router.get("/genie/status")
+def provider_status(request: Request, user: Reader):
+    return status(request.app.state.provider)
+
+
 @router.get("/profile", response_model=ProfileView)
 @router.get("/me", response_model=ProfileView)
 def profile(db: Database, user: Reader):
     return accounts.own_profile(db, user)
+
+
+@router.get("/me/memory")
+def preferences(db: Database, user: Member) -> memory.Memory:
+    return memory.snapshot(db, user.id)
+
+
+def save_memory(db, user, edit):
+    memory.update(db, user.id, edit)
+    result = memory.snapshot(db, user.id)
+    db.commit()
+    return result
+
+
+@router.patch("/me/memory")
+def save_preferences(data: memory.EditMemory, db: Database, user: Member) -> memory.Memory:
+    return save_memory(db, user, data)
+
+
+@router.delete("/me/memory")
+def forget(db: Database, user: Member) -> memory.Memory:
+    return save_memory(db, user, None)
 
 
 @router.put("/profile", response_model=ProfileView)

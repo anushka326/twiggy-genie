@@ -19,7 +19,7 @@ def test_migrated_schema_and_repeat_seed(db, seeded, records):
     assert set(sa.inspect(db).get_table_names(schema=name)) == {
         "alembic_version", "users", "profiles", "restaurants", "dishes", "carts",
         "cart_items", "cart_requests", "confirmations", "orders", "order_items", "order_events",
-        "conversations", "agent_runs"}
+        "conversations", "agent_runs", "food_memory"}
     assert db.scalar(sa.text("SELECT 1")) == 1
     repeat = seed_database.seed(db, records)
     for key, size in (("restaurants", 120), ("dishes", 3000)):
