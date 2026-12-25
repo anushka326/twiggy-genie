@@ -72,12 +72,18 @@ export function Tracking({ id, cid, initial }: { id: string; cid?: string; initi
   useEffect(() => {
     if (!cid || finished) return
     const controller = new AbortController()
-    void stream(cid, null, controller.signal, (event) => {
-      if (event.type === 'order_status' && event.data.order_id === id) {
-        cache.setQueryData([key], { order: event.data })
-        if (terminal(event.data.status)) cache.invalidateQueries({ queryKey: ['orders'] })
-      }
-    })
+    void stream(
+      cid,
+      null,
+      controller.signal,
+      (event) => {
+        if (event.type === 'order_status' && event.data.order_id === id) {
+          cache.setQueryData([key], { order: event.data })
+          if (terminal(event.data.status)) cache.invalidateQueries({ queryKey: ['orders'] })
+        }
+      },
+      id,
+    )
       .catch(() => {})
       .finally(() => {
         if (!controller.signal.aborted) setFallback(true)
