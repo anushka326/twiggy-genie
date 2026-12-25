@@ -671,6 +671,41 @@ label select {
   width: 20px;
   height: 20px;
 }
+.delivery-pin {
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  background: #fcf9f5;
+  border: 1px solid #ece2d6;
+}
+.delivery-pin small {
+  color: #665747;
+  line-height: 1.5;
+}
+.pin-review {
+  gap: 8px;
+  background: white;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid #e9ded2;
+  font-variant-numeric: tabular-nums;
+}
+.pin-review b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+.pin-review b svg {
+  color: var(--accent);
+}
+.pin-warning {
+  color: #894300;
+  background: #ffefdb;
+  padding: 10px;
+  font-size: 13px;
+  border-radius: 10px;
+}
 .pair {
   display: grid;
   grid-template-columns: 1fr 1fr;

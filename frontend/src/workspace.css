@@ -314,7 +314,26 @@ dialog.right {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--peach);
 }
+.genie-memory {
+  border-top: 1px solid #e8dfd5;
+  padding-top: 24px;
+  margin-top: 28px;
+}
+.genie-memory input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+.provider-status {
+  font-size: 13px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--peach);
+}
 .composer textarea {
+  min-width: 0;
+  flex: 1;
   border: none;
   outline: none;
   resize: none;
@@ -332,6 +351,38 @@ dialog.right {
 }
 .composer-wrap small {
   font-size: 11px;
+}
+.voice-controls, .speak {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+}
+.voice-controls select {
+  width: 52px;
+  min-height: 36px;
+  padding: 4px;
+  margin: 0;
+  border: 0;
+  font-size: 13px;
+  background-color: #faf6f1;
+}
+.voice-controls .icon {
+  width: 36px;
+  height: 38px;
+  padding: 6px;
+}
+.speak {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #faf6f1;
+}
+.voice-notice {
+  margin: 0 0 7px;
+  font-size: 12px;
+  color: #704220;
 }
 .user {
   display: flex;

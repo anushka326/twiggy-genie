@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, Eye, EyeOff, LocateFixed } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff } from 'lucide-react'
+import { DeliveryPin } from './DeliveryPin'
 import { Allergens, Brand, Loading, Notice, Problem } from './ui'
 import { api, issue } from './api'
 import { cities, diets, type Settings, type Diet, type Profile } from './types'
 import { profileUrl, useProfile, cartUrl } from './state'
+import { GenieMemory } from './Memory'
 type Mode = 'login' | 'signup' | 'profile'
 function Preferences({
   initial,
@@ -17,34 +19,17 @@ function Preferences({
   busy: boolean
 }) {
   const [allergens, setTags] = useState(initial?.allergens || [])
-  const [geo, setGeo] = useState({
-    lat: String(initial?.lat ?? ''),
-    lng: String(initial?.lng ?? ''),
-  })
-  const [help, setHelp] = useState('')
-  function locate() {
-    if (!navigator.geolocation) {
-      setHelp('Location unavailable. Enter coordinates manually.')
-      return
-    }
-    setHelp('Getting coordinates…')
-    navigator.geolocation.getCurrentPosition(
-      (p) => {
-        setGeo({ lat: p.coords.latitude.toFixed(5), lng: p.coords.longitude.toFixed(5) })
-        setHelp('Check the coordinates before saving.')
-      },
-      () => setHelp('Unable to get your location. Enter coordinates manually.'),
-      { timeout: 12000 },
-    )
-  }
+  const [city, setCity] = useState(initial?.city || '')
+  const [review, setReview] = useState(false)
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+    if (busy || review) return
     const f = new FormData(e.currentTarget)
     save({
       city: String(f.get('city')),
       address: String(f.get('address')).trim(),
-      lat: Number(geo.lat),
-      lng: Number(geo.lng),
+      lat: Number(f.get('lat')),
+      lng: Number(f.get('lng')),
       diet: f.get('diet') as Diet,
       budget: Number(f.get('budget')),
       allergens,
@@ -57,14 +42,9 @@ function Preferences({
           City
           <select
             name="city"
-            defaultValue={initial?.city || ''}
+            value={city}
             required
-            onChange={() => {
-              setGeo({ lat: '', lng: '' })
-              setHelp(
-                'Enter the delivery pin for this city. Address text alone cannot set the pin.',
-              )
-            }}
+            onChange={(e) => setCity(e.target.value)}
           >
             <option value="" disabled>
               Choose city
@@ -95,35 +75,10 @@ function Preferences({
           maxLength={500}
           pattern=".*\S.*"
           defaultValue={initial?.address || ''}
-          placeholder="Building, street and locality"
+          placeholder="Area, building and street"
         />
       </label>
-      <div className="row">
-        <span className="muted">Coordinates for delivery estimates</span>
-        <button className="link" type="button" onClick={locate}>
-          <LocateFixed size={15} /> Use my current location
-        </button>
-      </div>
-      <div className="pair">
-        {(['lat', 'lng'] as const).map((k, i) => (
-          <label key={k}>
-            {i ? 'Longitude' : 'Latitude'}
-            <input
-              type="number"
-              step="any"
-              min={i ? -180 : -90}
-              max={i ? 180 : 90}
-              required
-              value={geo[k]}
-              onChange={(e) => setGeo({ ...geo, [k]: e.target.value })}
-            />
-          </label>
-        ))}
-      </div>
-      <small role="status">
-        {help ||
-          'Use decimal coordinates from your delivery pin. Update the pin when your address changes.'}
-      </small>
+      <DeliveryPin initial={initial} city={city} saving={busy} onHold={setReview} />
       <label>
         Diet
         <select name="diet" defaultValue={initial?.diet || ''} required>
@@ -139,7 +94,7 @@ function Preferences({
       </label>
       <Allergens active={allergens} set={setTags} />
       <small>Matching uses catalogue tags. Real-world allergen safety cannot be guaranteed.</small>
-      <button disabled={busy} className="btn">
+      <button disabled={busy || review} className="btn">
         {busy ? 'Saving…' : initial ? 'Save preferences' : 'Create account'}
         <ArrowRight size={18} />
       </button>
@@ -158,6 +113,7 @@ function ProfileForm() {
     setError('')
     try {
       const p = await api<Profile>('/api/profile', 'PUT', data)
+      await cache.cancelQueries({ queryKey: [profileUrl] })
       cache.setQueryData([profileUrl], p)
       cache.invalidateQueries({ queryKey: [cartUrl] })
       cache.invalidateQueries({ queryKey: ['history'] })
@@ -189,10 +145,11 @@ function ProfileForm() {
       )}
       {saved && (
         <p role="status" className="positive">
-          Preferences saved
+          Preferences saved · <Link to="/discover?sort=distance" className="link">See nearest restaurants</Link>
         </p>
       )}
       {error && <Notice>{error}</Notice>}
+      {profile.data && <GenieMemory />}
     </main>
   )
 }

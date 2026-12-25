@@ -18,6 +18,7 @@ import {
   CodeXml,
 } from 'lucide-react'
 import { api, issue, chats, inr } from './api'
+import { nearbyCity } from './DeliveryPin'
 import { ShopContext, useShop, useGet, useProfile, useVenue, cartUrl, type Change } from './state'
 import { Brand, Food, Loading, Modal, Problem, Stepper, tagName } from './ui'
 import { diets, type Cart, type Chat } from './types'
@@ -128,9 +129,9 @@ export function CartPanel({ close }: { close?: () => void }) {
           </div>
           <div className="row muted">
             <span className="flex gap-1">
-              <Clock3 size={16} /> Estimated delivery
+              <Clock3 size={16} /> Simulated ETA
             </span>
-            {cart.eta_minutes} min
+            {cart.eta_minutes == null ? 'Unavailable' : cart.eta_minutes + ' min'}
           </div>
           <div className="row total">
             Total <span>{inr(cart.total)}</span>
@@ -242,10 +243,10 @@ export default function Shell({ logout }: { logout: () => void }) {
           <Brand />
           <nav>{menu}</nav>
           <div className="flex items-center gap-3 ml-auto">
-            <span className="location">
+            <Link to="/profile" className="location" title="Edit delivery location">
               <MapPin size={15} />
               {p?.city}
-            </span>
+            </Link>
             <button className="btn compact" onClick={() => setDrawer('cart')}>
               <ShoppingBag size={17} />
               Cart · {items}
@@ -264,6 +265,9 @@ export default function Shell({ logout }: { logout: () => void }) {
                 : 'No exclusions'}
             </span>
             <span>{inr(p.budget)} budget</span>
+            {nearbyCity({ lat: String(p.lat), lng: String(p.lng) }) !== p.city && (
+              <strong>Check your pin · Results may be far from {p.city}</strong>
+            )}
           </Link>
         )}
         {drawer && (

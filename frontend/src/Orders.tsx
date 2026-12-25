@@ -114,6 +114,7 @@ export function Tracking({ id, cid, initial }: { id: string; cid?: string; initi
         <span className="pill">{statuses[o.status]}</span>
       </div>
       <small>Simulated order · {id}</small>
+      <small>Tracking is simulated. No food will be delivered and no money will be charged.</small>
       <div className="row">
         <span>
           {new Date(o.placed_at).toLocaleDateString('en-IN')} · {time(o.placed_at)}

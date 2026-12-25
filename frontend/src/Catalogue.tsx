@@ -106,7 +106,7 @@ export function DishCard({
                   km={dish.distance_km}
                   approximate={dish.approximate_location}
                 />
-                <small>Approximate straight-line distance</small>
+                <small>Approximate straight-line distance · Simulated ETA</small>
               </>
             )}
           </>
@@ -138,7 +138,7 @@ export function DishCard({
           <button
             className="btn compact"
             aria-label={'Add ' + dish.name}
-            disabled={busy || closed || disabled}
+            disabled={busy || closed || disabled || historical}
             onClick={() =>
               send
                 ? send('Add ' + dish.id)
@@ -235,7 +235,7 @@ function Browse() {
           <span className="overline">Explore your city</span>
         )}
         <Link className="link" to="/profile">
-          {p?.city} · Change city
+          {p?.city} · Edit location
         </Link>
       </div>
       {venue ? (
@@ -275,9 +275,9 @@ function Browse() {
         <h1>{id ? 'Restaurant menu' : 'Discover restaurants'}</h1>
       )}
       <p className="muted">
-        Approximate straight-line distances from your delivery pin.{' '}
-        {!id && 'The catalogue omits street addresses and localities. '}
-        Photos are representative. Your profile filters apply.
+        Restaurants and dishes come from the official competition dataset. Photos are representative.
+        Approximate straight-line distances use your pin and synthetic restaurant locations.
+        Simulated ETAs exclude traffic.
       </p>
       <div className="filters panel">
         <div className="search-row">

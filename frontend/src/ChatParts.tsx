@@ -108,6 +108,7 @@ export function Traces({ events }: { events: Frame[] }) {
 }
 export function toTurn(message: string, prompt?: Prompt, id: string = crypto.randomUUID()): Turn {
   const yes =
+    /^(?:haan|han|haaan|हाँ|हां)(?:[, ]+confirm(?: kar do| karo)?)?[.!।]*$/i.test(message.trim()) ||
     /^(?:yes(?:,? (?:please|confirm(?: this order)?|place (?:it|the order)))?|confirm (?:this|my|the) order|i approve(?: this order)?|approve)[.!]*$/i.test(
       message.trim(),
     )
@@ -192,8 +193,9 @@ export function PreviewCard({
         {current && !profile.approximate_location && profile.address}
       </p>
       <small>
-        <ShieldCheck size={15} /> Catalogue checks passed · No payment
+        <ShieldCheck size={15} /> Demo payment — no real money will be deducted.
       </small>
+      <small>Simulated order and ETA. No food will be delivered.</small>
       {quote.requires_additional_confirmation && <b>Above ₹2,000 · Two separate approvals required</b>}
       <small>
         <Timer size={15} /> Expires {time(quote.expires_at)}

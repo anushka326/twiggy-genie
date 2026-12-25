@@ -11,6 +11,7 @@ import {
   Flame,
   Wallet,
   ShoppingBasket,
+  MapPin,
   Truck,
   Salad,
   CodeXml,
@@ -23,6 +24,9 @@ import { CartPanel } from './Shell'
 import { Modal, Loading, Notice, Problem, time } from './ui'
 import { DishCard } from './Catalogue'
 import { Tracking } from './Orders'
+import { memoryUrl, type Memory } from './Memory'
+import { useVoice } from './Voice'
+import { mealSuggestion } from './meals'
 import {
   Approval,
   currentPrompt,
@@ -33,6 +37,7 @@ import {
   Traces,
 } from './ChatParts'
 const suggestions = [
+  { text: 'Show nearby restaurants.', icon: MapPin },
   { text: 'Find vegetarian food under ₹400.', icon: Leaf },
   { text: 'Something spicy within 30 minutes.', icon: Flame },
   { text: 'Show me Jain-friendly dinner options.', icon: Salad },
@@ -165,6 +170,8 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
     navigate = useNavigate(),
     cache = useQueryClient()
   const { cart, open, busy: cartBusy } = useShop()
+  const { data: tastes } = useGet<Memory>(memoryUrl)
+  const provider = useGet<{ state: string; retry_after_seconds: number }>('/api/genie/status', 60000)
   const { data: profile } = useProfile(),
     health = useGet<{ status: string }>('/health', 60000)
   const [draft, setDraft] = useState(''),
@@ -178,6 +185,12 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
     used = useRef('')
   const feed = useRef<HTMLDivElement>(null)
   const [now, setNow] = useState(() => Date.now())
+  const voice = useVoice(draft, setDraft)
+  const [meal, setMeal] = useState(() => mealSuggestion(new Date()))
+  useEffect(() => {
+    const timer = setInterval(() => setMeal(mealSuggestion(new Date())), 60000)
+    return () => clearInterval(timer)
+  }, [])
   const history = useQuery({
     queryKey: ['history', cid],
     queryFn: ({ signal }) => api<History>(chats + '/' + cid, 'GET', undefined, signal),
@@ -241,6 +254,8 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
       } finally {
         if (!controller.signal.aborted) {
           cache.invalidateQueries({ queryKey: [cartUrl] })
+          if (events.some((e) => e.type === 'error')) void provider.refetch()
+          cache.invalidateQueries({ queryKey: [memoryUrl] })
           cache.invalidateQueries({ queryKey: ['chats'] })
           const result = await history.refetch()
           if (!controller.signal.aborted) {
@@ -256,10 +271,10 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
         }
       }
     },
-    [cid, cache, h?.sequence, history],
+    [cid, cache, h?.sequence, history, provider],
   )
   function send(message: string, current?: Prompt) {
-    if (!message.trim() || blocked || locked.current) return
+    if (!message.trim() || blocked || locked.current || voice.listening) return
     const turn = toTurn(message, current)
     setDraft('')
     if (cid) void sendTurn(turn)
@@ -356,6 +371,15 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
               </h1>
               <p>Tell me your preferences or pick a starting point.</p>
               <div className="suggestions">
+                <button onClick={() => send(meal)} disabled={blocked || voice.listening}>
+                  <Salad size={18} /> {meal}
+                </button>
+                {tastes?.enabled && (tastes.cuisine || tastes.spice || tastes.inferred.length > 0) && (
+                  <button onClick={() => send(tastes.inferred.length ? 'Show my usual' : 'Recommend based on my preferences')}
+                    disabled={blocked}>
+                    <Salad size={18} /> {tastes.inferred.length ? 'Show my usual' : 'Use my saved tastes'}
+                  </button>
+                )}
                 {suggestions.map(({ text, icon: Icon }) => (
                   <button key={text} onClick={() => send(text)} disabled={blocked}>
                     <Icon size={18} />
@@ -387,8 +411,16 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
                 <div className="assistant">
                   <div className="by">
                     <img src="/genie.svg" alt="" /> Genie
+                    {!streaming && txt && voice.speaker(r.event_id, txt)}
                   </div>
                   <Traces events={events} />
+                  {last && profile && events.some((e) => e.type === 'recommendation' &&
+                    e.data.profile_version !== profile.version) && (
+                    <button className="outline" disabled={blocked || voice.listening}
+                      onClick={() => send('Show nearby restaurants.')}>
+                      <MapPin size={16} /> Refresh nearby suggestions
+                    </button>
+                  )}
                   {txt && (
                     <div className="bubble" aria-live={streaming ? 'polite' : 'off'}>
                       {safe(txt)}
@@ -478,6 +510,14 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
         </div>
       </div>
       <div className="composer-wrap">
+        {voice.notice && <p role="status" className="voice-notice">{voice.notice}</p>}
+        {provider.data && provider.data.state !== 'available' && (
+          <p role="status" className="provider-status">
+            Genie is temporarily busy. {provider.data.retry_after_seconds > 0 &&
+              'Try in about ' + Math.ceil(provider.data.retry_after_seconds / 60) + ' min. '}
+            <Link className="link" to="/discover">Browse restaurants</Link> or review your cart.
+          </p>
+        )}
         <form
           className="composer"
           onSubmit={(e) => {
@@ -487,6 +527,7 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
         >
           <textarea
             aria-label="Message Genie"
+            readOnly={voice.listening}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             rows={1}
@@ -499,12 +540,13 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
               }
             }}
           />
-          <button className="btn" aria-label="Send message" disabled={blocked || !draft.trim()}>
+          {voice.controls(blocked)}
+          <button className="btn" aria-label="Send message" disabled={blocked || voice.listening || !draft.trim()}>
             <ArrowUp size={21} />
           </button>
         </form>
         <small aria-live="polite">
-          {busy ? 'Waiting for Genie…' : 'Simulated orders · Allergen checks use catalogue tags'}
+          {busy ? 'Waiting for Genie…' : 'Simulated orders · Your browser may process speech online'}
         </small>
       </div>
     </section>
