@@ -42,6 +42,8 @@ $env:ALLOWED_WEB_ORIGIN = "http://localhost:5186"
 
 The deterministic suite expects the standard test CORS origin 5173. It tests real commerce and SDK clients with controlled provider responses. Keep it separate from the model evaluation.
 
+The [Phase 6B pilot](bonus.py) is independent of official scoring. With the disposable development server above, use `& $py -X utf8 -m evals.bonus --port 8019 --simulate`. This creates synthetic members and simulated purchases, checks memory, account isolation, current restrictions, mixed-language approvals, meal results and Pune budget enforcement. Add `--groq` only with available quota for one additional open-ended read. No raw credentials are printed.
+
 ## 3. Run live Genie
 
 In terminal B set the interpreter and origin. Start with five. Review the generated report and health of the server before the full run. Each invocation starts new accounts. A provider request may incur usage charges. Avoid running multiple model-backed suites concurrently.
