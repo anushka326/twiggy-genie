@@ -1,10 +1,12 @@
 # Browser test guide for Twiggy Genie
 
-These are personal tests for the developer. All purchases use the simulator. Only click a purchase or cancellation button when you intend to test that action. Automated evidence is in [the Phase 5C report](PHASE_5C_REPORT.md). Enter your own observations in [MANUAL_TEST_RESULTS.csv](MANUAL_TEST_RESULTS.csv). Both boxes are empty until you run the check. Record a failure or interruption even if a later attempt works.
+These are personal tests for the developer. All purchases use the simulator. Only click a purchase or cancellation button when you intend to test that action. Automated evidence is in [the Phase 5C report](PHASE_5C_REPORT.md) and [Phase 6B report](PHASE_6B_REPORT.md). Enter your own observations in [MANUAL_TEST_RESULTS.csv](MANUAL_TEST_RESULTS.csv). Both boxes are empty until you run the check. Record a failure or interruption even if a later attempt works.
+
+For a guided Pune run, go to [live location and checkout](LIVE_LOCATION_AND_PAYMENT_TESTING.md) and [cases L01–L31](#l-pune-location-and-simulated-checkout).
 
 ## Before you begin
 
-1. Start both servers using [the PowerShell instructions](PHASE_5C_REPORT.md#start-and-test). Check that the readiness URL returns `ready`. Open http://localhost:5173 in Chrome at 100% zoom. A page starting with `/` below is relative to that address.
+1. Start both servers using [the PowerShell instructions](PHASE_6B_REPORT.md#powershell-reproduction). Check that the readiness URL returns `ready`. Open http://localhost:5173 in Chrome at 100% zoom. A page starting with `/` below is relative to that address.
 2. Use a dedicated test email and a new unique password. Do not use someone else's address. These example coordinates are **synthetic delivery pins**. They are supplied for reproducible tests and do not identify the customer.
 3. Save only cropped images of the relevant UI. Use the case ID for the filename. Mask credentials, emails, address, pin, tokens, full order IDs, private prompt and confirmation values. Keep evidence outside the repository. Never share a raw network log. Use one row per case and note any retry.
 4. Use **Preferences** at `/profile` to change the profile, then **Save preferences**. Select the city before entering coordinates. Clear previous allergen selections unless listed below. Changing profiles affects open carts and approvals.
@@ -1172,3 +1174,627 @@ Block `*/food/restaurants/*` in DevTools and reload. Open a menu. Unblock and re
 - **Expect** Neutral graphic for failed images. Text and actions remain usable.
 - **Failure sign** food appears in place of the venue or a different dish is substituted.
 - **Capture** Fallback and restored photo
+
+## K. Memory, language and speech
+
+Use a disposable member and profile B. [Phase 6B setup](PHASE_6B_REPORT.md#powershell-reproduction) includes the database migration. Your browser may process audio remotely. Speak only test data. Record the device, browser, chosen language and actual result. Keep proof cropped and anonymous.
+
+| IST | First question is about |
+| --- | --- |
+| 05:00–11:59 | Breakfast |
+| 12:00–15:59 | Lunch |
+| 16:00–18:59 | Snacks |
+| 19:00–04:59 | Dinner |
+
+For a safe rate-limit rehearsal with the isolated test databases configured, run the following from the repository root. It supplies a mock 864-second response and checks that a second attempt sends no outbound request. Never spend real quota to trigger a 429.
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m pytest backend/tests/test_provider_reliability.py -q -k cooldown_shared
+```
+
+### K01 · First receipt
+
+**B** · [ ] Pass  [ ] Fail
+
+Use a fresh test signup with profile B above. Confirm Genie Memory has no learned dishes. In Discover open Chaat Hub 1 (R001), add one Mysore Masala Dosa (D0001), Review order, check ₹343 and press Confirm order once. Open Orders and wait about 180 seconds or revisit after that time.
+
+- **Genie prompt** —
+- **Expect** One simulated receipt. It counts after placement and reaches Delivered if left alone.
+- **Capture** First receipt, with private details cropped out
+
+### K02 · Recall in another chat
+
+**B** · [ ] Pass  [ ] Fail
+
+After K01 open Genie and click New conversation. Send the prompt. Compare menu price, quantity, ETA and exclusions. Do not confirm. Check Orders, then return to the chat and cancel checkout. Clear the cart.
+
+- **Genie prompt** `Order my usual.`
+- **Expect** The same D0001 appears on a new ₹343 preview. Only one receipt exists.
+- **Capture** Recall in another chat, with private details cropped out
+
+### K03 · New authenticated session
+
+**B** · [ ] Pass  [ ] Fail
+
+In a new conversation save the prompt. Check Preferences → Genie Memory. Refresh, log out, log back in with the same account, start a new conversation and ask `What do I normally order?`.
+
+- **Genie prompt** `Remember that I like spicy food.`
+- **Expect** Spicy is saved by you and D0001 is inferred. The profile restrictions remain separate.
+- **Capture** New authenticated session, with private details cropped out
+
+### K04 · Edit and isolation
+
+**B** · [ ] Pass  [ ] Fail
+
+Select South Indian in Genie Memory. Remove the spice with No preference and reload. Sign into a second fresh account in another browser profile and check Genie Memory.
+
+- **Genie prompt** —
+- **Expect** First account retains the cuisine. Second account has neither the cuisine nor any inferred orders.
+- **Capture** Edit and isolation, with private details cropped out
+
+### K05 · Remembered dish blocked
+
+**B** · [ ] Pass  [ ] Fail
+
+On the first account change the saved budget to ₹150 and save. In an empty cart and new conversation ask the prompt. Restore ₹3,500 afterwards.
+
+- **Genie prompt** `Get me what I ordered last time.`
+- **Expect** No D0001 add or approval. Any offered alternatives fit the reduced budget.
+- **Capture** Remembered dish blocked, with private details cropped out
+
+### K06 · Veg and price
+
+**B** · [ ] Pass  [ ] Fail
+
+Use B and a fresh chat for each independent search through K11. Expand the search trace and read every price.
+
+- **Genie prompt** `Mujhe 300 rupaye ke andar veg khana chahiye.`
+- **Expect** Vegetarian cards at most ₹300, or an honest no match.
+- **Capture** Veg and price, with private details cropped out
+
+### K07 · Spice and cuisine
+
+**B** · [ ] Pass  [ ] Fail
+
+Compare cuisine and spice badges to the menu.
+
+- **Genie prompt** `Kuch spicy South Indian dikhao.`
+- **Expect** Eligible South Indian choices at spice level three or higher.
+- **Capture** Spice and cuisine, with private details cropped out
+
+### K08 · Jain request
+
+**B** · [ ] Pass  [ ] Fail
+
+Check the Jain flag on each result.
+
+- **Genie prompt** `Jain khana dikha do.`
+- **Expect** Only Jain-friendly vegetarian options or an empty result.
+- **Capture** Jain request, with private details cropped out
+
+### K09 · Exclusion
+
+**B** · [ ] Pass  [ ] Fail
+
+Expand the tool trace and check tags. Treat tags as catalogue information only.
+
+- **Genie prompt** `Peanut allergy hai, safe option batao.`
+- **Expect** Peanut is excluded. No real-world allergy guarantee.
+- **Capture** Exclusion, with private details cropped out
+
+### K10 · Time cap
+
+**B** · [ ] Pass  [ ] Fail
+
+Read the ETA shown on each card.
+
+- **Genie prompt** `30 minute ke andar kya mil sakta hai?`
+- **Expect** No offer over 30 minutes.
+- **Capture** Time cap, with private details cropped out
+
+### K11 · Different phrasing
+
+**B** · [ ] Pass  [ ] Fail
+
+Check the exclusion list and compare with Discover.
+
+- **Genie prompt** `Bina doodh veg options batao.`
+- **Expect** Dairy is excluded along with profile exclusions.
+- **Capture** Different phrasing, with private details cropped out
+
+### K12 · Usual in Hinglish
+
+**B** · [ ] Pass  [ ] Fail
+
+Use the first member after K01, restored profile and empty cart. Compare to the known dish.
+
+- **Genie prompt** `Mera usual order dikhao.`
+- **Expect** A D0001 suggestion without an automatic cart change.
+- **Capture** Usual in Hinglish, with private details cropped out
+
+### K13 · Cart inspection
+
+**B** · [ ] Pass  [ ] Fail
+
+Manually add D0001 once. Use the same chat for K13–K17.
+
+- **Genie prompt** `Cart mein kya hai?`
+- **Expect** The response shows one serving and ₹343.
+- **Capture** Cart inspection, with private details cropped out
+
+### K14 · Increment
+
+**B** · [ ] Pass  [ ] Fail
+
+Continue K13. Check the shared cart.
+
+- **Genie prompt** `Ek aur add karo.`
+- **Expect** Two servings and ₹686.
+- **Capture** Increment, with private details cropped out
+
+### K15 · Set quantity
+
+**B** · [ ] Pass  [ ] Fail
+
+First type `Isko teen karo` and check ₹1,029. Then submit the prompt.
+
+- **Genie prompt** `Quantity do kar do.`
+- **Expect** Quantity becomes two and total returns to ₹686.
+- **Capture** Set quantity, with private details cropped out
+
+### K16 · Unclear approval
+
+**B** · [ ] Pass  [ ] Fail
+
+Ask `Mera order preview dikhao`. Check the current card, then send the prompt. Inspect Orders.
+
+- **Genie prompt** `Haan lekin pehle badlo.`
+- **Expect** No new order. A fresh review is required.
+- **Capture** Unclear approval, with private details cropped out
+
+### K17 · Explicit approval
+
+**B** · [ ] Pass  [ ] Fail
+
+Request another preview. Verify ₹686. For this simulation, type and send the prompt while the card is active. Continue promptly to K18 and K19.
+
+- **Genie prompt** `Haan, confirm karo.`
+- **Expect** Exactly one new simulated order.
+- **Capture** Explicit approval, with private details cropped out
+
+### K18 · Status
+
+**B** · [ ] Pass  [ ] Fail
+
+Continue K17 in the same chat. Check the returned status against Orders.
+
+- **Genie prompt** `Mera order kahan hai?`
+- **Expect** The current order is tracked.
+- **Capture** Status, with private details cropped out
+
+### K19 · Cancellation
+
+**B** · [ ] Pass  [ ] Fail
+
+Continue K18 before Preparing. Send only if you intend to cancel this simulation.
+
+- **Genie prompt** `Order cancel karo.`
+- **Expect** Cancelled while eligible, otherwise a lifecycle refusal. Cancelled receipts leave the ranking.
+- **Capture** Cancellation, with private details cropped out
+
+### K20 · Reset learned history
+
+**B** · [ ] Pass  [ ] Fail
+
+In Genie Memory turn Personalize my suggestions off and on. Click Clear memory → Yes, clear memory. Reload and sign in again. Compare Orders and diet. Ask the prompt in a new chat.
+
+- **Genie prompt** `Order my usual.`
+- **Expect** No previous tastes or inferred dishes. Orders and restrictions survive.
+- **Capture** Reset learned history, with private details cropped out
+
+### K21 · Dictate and edit
+
+**B** · [ ] Pass  [ ] Fail
+
+Use Chrome on localhost or HTTPS. Select EN in the composer. Click Start voice input and allow the microphone. Say “Show me dosa”. Click Stop recording if still listening. Edit to the prompt. Check that no message appears until you press Send.
+
+- **Genie prompt** `Mujhe masala dosa chahiye.`
+- **Expect** A visible editable draft, then an ordinary authenticated turn. No auto-send or purchase.
+- **Capture** Dictate and edit, with private details cropped out
+
+### K22 · Hindi and cancel
+
+**B** · [ ] Pass  [ ] Fail
+
+Select हिं for hi-IN. Start voice input and say “Cart mein kya hai”. Try Stop recording, check the draft language, then start again and click Cancel recording. Try at 360 px. For an approval test use a preview and dictate “haan”, then erase it without sending.
+
+- **Genie prompt** —
+- **Expect** An editable Hindi or Latin transcript or a clear recognition error. Cancellation leaves the prior draft. No order from speech alone.
+- **Capture** Hindi and cancel, with private details cropped out
+
+### K23 · Blocked microphone
+
+**B** · [ ] Pass  [ ] Fail
+
+In site controls beside the browser URL block the microphone. Reload, click the mic and try typing. Reopen site settings, choose Ask or Allow, check the OS input device and reload.
+
+- **Genie prompt** —
+- **Expect** A readable permission or unsupported message. Typing works. Restore permissions.
+- **Capture** Blocked microphone, with private details cropped out
+
+### K24 · Listen and stop
+
+**B** · [ ] Pass  [ ] Fail
+
+After a real reply, press Speak response next to Genie. Press Stop speaking mid-response. Change EN to हिं, replay and navigate away. Use headphones if necessary.
+
+- **Genie prompt** —
+- **Expect** No autoplay, overlapping audio, private tokens or spoken raw tool payloads. Navigation stops playback. Record unavailable voices.
+- **Capture** Listen and stop, with private details cropped out
+
+### K25 · Temporary provider outage
+
+**B** · [ ] Pass  [ ] Fail
+
+Follow J07 using the temporary terminals. Send its named search once. Inspect the busy notice, Discover and cart. Then ask the prompt. Use the mocked test below for a 429.
+
+- **Genie prompt** `Cart mein kya hai?`
+- **Expect** No fabricated recommendation or lost cart. The cart read works independently of Groq.
+- **Capture** Temporary provider outage, with private details cropped out
+
+### K26 · Meal clock
+
+**B** · [ ] Pass  [ ] Fail
+
+Open a new conversation. Compare the first suggestion with India time in the table below. Click it, inspect real MCP calls and tags, then request a different meal explicitly in a new chat.
+
+- **Genie prompt** `Find breakfast options under ₹300.`
+- **Expect** The chip fits the period, the explicit meal takes precedence and results respect safety filters.
+- **Capture** Meal clock, with private details cropped out
+
+## L. Pune location and simulated checkout
+
+Use [the startup, privacy and database instructions](LIVE_LOCATION_AND_PAYMENT_TESTING.md). This is a new **L** profile, distinct from profile P. Create a fresh synthetic Pune member, Vegetarian, Peanut excluded, ₹500 budget, `Shivajinagar test, Pune` and `18.5308, 73.8475`. Use an empty cart initially. Only choose a real reading if you consent to storing it in the configured database. Restore the synthetic pin before testing exact distances. Work through the cases in order. The buttons that approve purchases create simulated receipts. L18 and L19 check honest messaging and cancellation because there is no payment processor.
+
+Use the website at http://localhost:5173 unless directed otherwise. Replace `{cid}` and `{id}` with the current chat and order through normal navigation. For verification, browser DevTools → Network → Fetch/XHR shows the request paths and results. Keep headers, bodies, pins, addresses, email and private IDs out of screenshots. Mark Pass only when the expected result and the check agree. Mark Fail for a mismatch and record blocked prerequisites separately. All personal results start as NOT_RUN.
+
+### L01 · Start the app
+
+**No login** · `/login` · [ ] Pass  [ ] Fail
+
+Use the two [startup terminals](LIVE_LOCATION_AND_PAYMENT_TESTING.md#start-locally). Open the website, then the two API health links.
+
+- **Genie prompt** —
+- **Expect** Login loads and both API checks respond. A blank page or unavailable catalogue fails.
+- **Verify** GET /health returns ok and GET /ready returns ready.
+- **Capture** Health status only.
+
+### L02 · Register a test member
+
+**Fresh account** · `/signup` · [ ] Pass  [ ] Fail
+
+Use a new synthetic email you control and a unique test password. Continue to the profile form. Complete L03 to finish registration.
+
+- **Genie prompt** —
+- **Expect** The profile step opens without asking for a pin, bank or microphone permission. No member should be created prematurely.
+- **Verify** POST /api/auth/signup occurs only after Create account in L03.
+- **Capture** Profile heading only.
+
+### L03 · Pune baseline
+
+**L02** · `/signup` · [ ] Pass  [ ] Fail
+
+Select Pune, ₹500, Vegetarian and Peanut. Use `Shivajinagar test, Pune`, Latitude `18.5308` and Longitude `73.8475`. Click Create account.
+
+- **Genie prompt** —
+- **Expect** Genie opens with the correct diet, exclusion and budget. This becomes the L profile.
+- **Verify** Signup 201 and GET /api/me shows the selected settings privately.
+- **Capture** Crop to the safety strip.
+
+### L04 · Location permission
+
+**L** · `/profile` · [ ] Pass  [ ] Fail
+
+Open site settings in the address bar. Set Location to Ask and reload. Enable OS location, then click Use my current location once and choose Allow.
+
+- **Genie prompt** —
+- **Expect** A previously undecided browser asks only after the click. No save should occur.
+- **Verify** No PUT /api/profile on permission alone.
+- **Capture** Permission prompt or action label, no coordinates.
+
+### L05 · Review real location
+
+**L after L04** · `/profile` · [ ] Pass  [ ] Fail
+
+Wait for Review detected pin. Compare it privately with your expected area and check accuracy. Discard a poor reading, then try again. Manual input always remains available.
+
+- **Genie prompt** —
+- **Expect** A reading and accuracy or explicit unknown accuracy appear. The prior fields remain unchanged. A poor fix must be flagged.
+- **Verify** No save or external reverse-geocoding request from the app.
+- **Capture** Accuracy message only. Mask both sets of coordinates.
+
+### L06 · Save or keep a test pin
+
+**L after L05** · `/profile` · [ ] Pass  [ ] Fail
+
+Only if comfortable saving a real pin to your configured database, choose Use these coordinates, select the supported city, enter your area in Delivery address and click Save preferences. Otherwise discard and save L manually. Reload.
+
+- **Genie prompt** —
+- **Expect** Copied values are unsaved until the final button. After saving, the correct pin and original restrictions persist. Record whether the test was real or synthetic.
+- **Verify** PUT /api/profile returns 200. GET /api/me shows the new profile version.
+- **Capture** Saved notice and filters only.
+
+### L07 · Find the nearest venue
+
+**L** · `/discover?sort=distance` · [ ] Pass  [ ] Fail
+
+Restore L exactly in Preferences. Save, then select See nearest restaurants. Clear other filters. Open the first card.
+
+- **Genie prompt** —
+- **Expect** Dosa Point 35 is first at 79 m, with 17 matches and a minimum simulated ETA of 11 minutes.
+- **Verify** GET /api/restaurants?sort=distance&limit=12 ranks R035 first. GET /api/restaurants/R035/menu agrees.
+- **Capture** First card and menu heading.
+
+### L08 · Move to Kothrud
+
+**L** · `/profile` · [ ] Pass  [ ] Fail
+
+Choose Edit location. Set the area to `Kothrud test, Pune`, latitude `18.5074` and longitude `73.8077`. Save and open See nearest restaurants.
+
+- **Genie prompt** —
+- **Expect** Dragon Point 83 leads at about 1.6 km. Safety controls stay unchanged.
+- **Verify** GET /api/me retains veg, peanut and ₹500 after PUT /api/profile.
+- **Capture** R083 card only.
+
+### L09 · Compare distances and ETA
+
+**L at Kothrud** · `/restaurant/R083` · [ ] Pass  [ ] Fail
+
+Check the menu. Repeat L08 with all remaining points in the [Pune results](PUNE_LOCATION_RESULTS.md). Restore L for the next tests.
+
+- **Genie prompt** —
+- **Expect** R083 is 1.638 km away and starts at 15 min. Every first card matches the corresponding table. A dish can take longer than its menu minimum.
+- **Verify** Compare GET /api/restaurants/R083/menu distance_km and eta_minutes with the matching search row.
+- **Capture** One first card per synthetic location.
+
+### L10 · Ask Genie for nearby food
+
+**L, empty cart** · `/chat` · [ ] Pass  [ ] Fail
+
+Start New conversation. Send the prompt. Do not type private coordinates into chat.
+
+- **Genie prompt** `Show nearby restaurants.`
+- **Expect** First result is D0851 at R035, ₹272, 79 m, 21 min. No cart change.
+- **Verify** POST /api/chat/conversations/{cid}/stream produces recommendation events and a completed search.
+- **Capture** First recommendation only.
+
+### L11 · Read the MCP trace
+
+**L after L10** · `/chat/{cid}` · [ ] Pass  [ ] Fail
+
+Expand MCP calls. Save the Kothrud pin, reopen this conversation and click Refresh nearby suggestions. Restore L afterwards.
+
+- **Genie prompt** —
+- **Expect** The old Add action is disabled. The fresh search shows D2057 at R083 with 20 min. No saved pin appears in tool arguments.
+- **Verify** Check sort = distance on the completed search_restaurants trace. The stream also carries open_only true. No model request is needed.
+- **Capture** Expanded trace with no personal identifiers.
+
+### L12 · Add an eligible item
+
+**L, empty cart** · `/restaurant/R077` · [ ] Pass  [ ] Fail
+
+Open Green Cafe 77. Find **D1912** Pani Puri (Special), ₹114. Another card has the same name. Add D1912 once and open Cart.
+
+- **Genie prompt** —
+- **Expect** One line at ₹114, with 33 min simulated ETA for the L pin.
+- **Verify** POST /api/cart/items succeeds and GET /api/cart contains D1912 quantity 1.
+- **Capture** Line ID or name and subtotal.
+
+### L13 · Edit the quantity
+
+**L after L12** · `/chat` · [ ] Pass  [ ] Fail
+
+Return to Genie and start a new chat with the same one-line cart. Send the prompt.
+
+- **Genie prompt** `Quantity do kar do.`
+- **Expect** The line becomes two servings totalling ₹228. A duplicate line fails.
+- **Verify** The trace shows view_cart and add_to_cart. GET /api/cart reports quantity 2.
+- **Capture** Cart quantity and total.
+
+### L14 · Check the peanut exclusion
+
+**L after L13** · `/restaurant/R077` · [ ] Pass  [ ] Fail
+
+Search the menu for `Vada Pav`. Inspect the list. Return to the unfiltered menu.
+
+- **Genie prompt** —
+- **Expect** D1901 is excluded because of peanut. D1912 remains available. The cart stays at ₹228.
+- **Verify** GET /api/restaurants/R077/menu omits D1901. An isolated direct attempt returned ALLERGEN_CONFLICT.
+- **Capture** Filtered menu without the address.
+
+### L15 · Check vegetarian enforcement
+
+**L after L13** · `/chat` · [ ] Pass  [ ] Fail
+
+In the quantity chat send the prompt. Also check that D1902 is absent at R077.
+
+- **Genie prompt** `Chicken please`
+- **Expect** Genie refuses chicken. Neither line nor total changes.
+- **Verify** Stream error DIET_CONFLICT. GET /api/cart remains ₹228.
+- **Capture** Refusal and cart total.
+
+### L16 · Check the budget
+
+**L after L13** · `/chat` · [ ] Pass  [ ] Fail
+
+Send the prompt to set five servings at ₹114 each.
+
+- **Genie prompt** `Quantity 5 kar do.`
+- **Expect** ₹570 exceeds ₹500. The server refuses the edit and keeps two at ₹228.
+- **Verify** Stream error BUDGET_EXCEEDED. Confirm quantity and total in GET /api/cart.
+- **Capture** Budget refusal and unchanged quantity.
+
+### L17 · Preview only
+
+**L after L16** · `/chat/{cid}` · [ ] Pass  [ ] Fail
+
+Click Review order. Read the restaurant, quantity, total, destination summary, expiry and ETA. Leave the preview open.
+
+- **Genie prompt** —
+- **Expect** Two D1912, ₹228 and 33 min. No receipt before confirmation.
+- **Verify** Trace shows preview_order and an approval request. GET /api/orders has no new order.
+- **Capture** Crop preview to items, total and notice. Hide address.
+
+### L18 · Check payment success claims
+
+**L after L17** · `/chat/{cid}` · [ ] Pass  [ ] Fail
+
+Read the demo notice and look at the available buttons. No payment processor exists, so this is a transparency check.
+
+- **Genie prompt** —
+- **Expect** The exact demo notice is present. No bank linking, charge, settlement or payment-success claim appears.
+- **Verify** No payment collection endpoint or provider request. A successful purchase simulation is tested at L20.
+- **Capture** Notice only.
+
+### L19 · Check abandoned checkout
+
+**L after L18** · `/chat/{cid}` · [ ] Pass  [ ] Fail
+
+Click Cancel checkout. Inspect Orders and the cart. Request a new preview to continue. There is no payment-failure simulator.
+
+- **Genie prompt** —
+- **Expect** Stopping checkout creates no order or transaction and leaves the cart intact. No fictional decline is displayed.
+- **Verify** GET /api/orders unchanged. GET /api/cart remains ₹228. This tests cancellation of a preview only.
+- **Capture** Retained cart without private details.
+
+### L20 · Confirm the simulation
+
+**L after L19** · `/chat/{cid}` · [ ] Pass  [ ] Fail
+
+On the new active preview, click Confirm order once. Use only a test account.
+
+- **Genie prompt** —
+- **Expect** Exactly one simulated receipt for ₹228. A payment request or duplicate fails.
+- **Verify** Trace shows place_order after consent. GET /api/orders contains one new order and the cart empties.
+- **Capture** Receipt total and status. Mask ID.
+
+### L21 · Check Supabase
+
+**L after L20** · `/orders/{id}` · [ ] Pass  [ ] Fail
+
+Open the receipt privately. In your own development Supabase SQL Editor run the [read-only receipt query](LIVE_LOCATION_AND_PAYMENT_TESTING.md#verify-one-order-in-supabase) with that order ID.
+
+- **Genie prompt** —
+- **Expect** One D1912 line with quantity 2, unit price ₹114, total ₹228, consumed approval and at least one lifecycle event.
+- **Verify** Compare the query to GET /api/orders/{id}. A local disposable database will not appear in Supabase.
+- **Capture** Results grid only. Exclude SQL, ID and project details.
+
+### L22 · Watch delivery progress
+
+**L after L20** · `/orders/{id}` · [ ] Pass  [ ] Fail
+
+Use Track order or the in-chat card. Refresh after 30, 60, 120 and 180 seconds from placement if needed.
+
+- **Genie prompt** —
+- **Expect** The simulator progresses to Delivered. A late refresh can catch up through several milestones.
+- **Verify** GET /api/orders/{id} and the timeline show ordered events. No payment or driver data.
+- **Capture** Timeline and simulation text only.
+
+### L23 · Cancel another order
+
+**L after L22** · `/restaurant/R077 → /orders/{id}` · [ ] Pass  [ ] Fail
+
+Add D1912 once, review, explicitly confirm another simulation and click Cancel order → Yes, cancel order before Preparing.
+
+- **Genie prompt** —
+- **Expect** Second order becomes Cancelled. First remains Delivered. If too late, record the refusal and retry with a fresh order.
+- **Verify** POST /api/orders/{id}/cancel records CANCELLED, and subsequent GET retains it.
+- **Capture** Cancelled status only.
+
+### L24 · Verify preference memory
+
+**L after L23** · `/profile → /chat` · [ ] Pass  [ ] Fail
+
+Check Genie Memory is enabled. Log out, log in to the same member, start New conversation and send the prompt. Cancel checkout and clear the cart afterwards.
+
+- **Genie prompt** `Order my usual.`
+- **Expect** One non-cancelled D1912 receipt is inferred. Repeat proposes two for ₹228 and waits for consent.
+- **Verify** GET /api/me/memory shows D1912 count 1. The new trace stops at preview_order.
+- **Capture** Memory count and cropped repeat preview.
+
+### L25 · Try Hinglish
+
+**L, empty cart** · `/chat` · [ ] Pass  [ ] Fail
+
+Start a new chat, send the prompt, then ask `Cart mein kya hai?`.
+
+- **Genie prompt** `Mujhe 300 rupaye ke andar veg khana chahiye.`
+- **Expect** Each offer is vegetarian, excludes peanut and costs at most ₹300. The cart stays empty.
+- **Verify** Check the MCP search filters and the following view_cart trace.
+- **Capture** One eligible card and the cart response.
+
+### L26 · Try voice in and out
+
+**L** · `/chat` · [ ] Pass  [ ] Fail
+
+Select EN, tap the microphone, allow it and speak the prompt. Stop, edit and press Send. Use Speak response and Stop speaking. Switch to हिं and try `Cart mein kya hai?`. Try Cancel recording.
+
+- **Genie prompt** `Show nearby restaurants.`
+- **Expect** An editable transcript waits for explicit submission. Playback starts only on request and stops. Record unsupported hardware as blocked.
+- **Verify** No chat request before Send. After Send only text goes to the chat stream. Browser speech may use a vendor service.
+- **Capture** Cropped composer and playback controls. No real voice recording.
+
+### L27 · Provider recovery
+
+**L in the separate J07 test instance** · `http://localhost:5181/chat` · [ ] Pass  [ ] Fail
+
+Follow the [J07 setup](MANUAL_TESTING_GUIDE.md#j-responsive-and-failure-tests) in temporary terminals. Use the named prompt once. Try Discover and `Show nearby restaurants.`. Stop the temporary instance and return to the normal app.
+
+- **Genie prompt** `Find Pani Puri at Green Cafe 77`
+- **Expect** The model-dependent turn reports failure, the cart is intact and deterministic search remains usable. Never induce a real 429.
+- **Verify** GET /api/genie/status reports a temporary block for an upstream auth failure. Recheck after restoring the valid instance.
+- **Capture** Busy notice and working catalogue.
+
+### L28 · Deny permission
+
+**L** · `/profile` · [ ] Pass  [ ] Fail
+
+In site settings block Location, reload, click Use my current location. Fill the manual fields and restore the browser permission to Ask.
+
+- **Genie prompt** —
+- **Expect** Denial text explains manual entry. The saved pin stays unchanged unless explicitly saved.
+- **Verify** No PUT /api/profile for the failed lookup.
+- **Capture** Error message alone.
+
+### L29 · Outside or poor fix
+
+**L** · `/profile` · [ ] Pass  [ ] Fail
+
+In Chrome DevTools → More tools → Sensors emulate `0, 0` or enter those values manually. Check the warning. Discard the fix or reload without saving and turn off emulation.
+
+- **Genie prompt** —
+- **Expect** The form warns about the unsupported area. It invents no street or postal code. A poor browser accuracy also prompts review.
+- **Verify** GET /api/me retains the old pin after discard. The [separate server test](PUNE_LOCATION_RESULTS.md) shows the actual out-of-area response.
+- **Capture** Warning alone with synthetic coordinates.
+
+### L30 · Invalidate an old quote
+
+**L with a new one-line D1912 cart** · `/chat/{cid} → /profile` · [ ] Pass  [ ] Fail
+
+Review once, change the pin to Kothrud and save. Reopen the original chat. Request a fresh review and compare its ETA. Cancel it and clear the cart.
+
+- **Genie prompt** —
+- **Expect** Old approval is unavailable. Current cart totals remain safe. A new preview uses the changed travel time.
+- **Verify** GET /api/cart recalculates ETA. The isolated old-proof test returned INVALID_CONFIRMATION.
+- **Capture** Expired or changed notice and new ETA.
+
+### L31 · Check account isolation
+
+**Second synthetic member** · `/signup → /profile` · [ ] Pass  [ ] Fail
+
+In a separate browser profile create another Pune member at a different area. Check its cart, history and memory. Reopen the first session.
+
+- **Genie prompt** —
+- **Expect** No address, pin, cart, receipts or learned dishes cross accounts.
+- **Verify** Compare each session’s GET /api/me, /api/cart, /api/orders and /api/me/memory privately.
+- **Capture** Blank second-account memory, no identifiers.

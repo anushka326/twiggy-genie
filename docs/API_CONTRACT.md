@@ -198,6 +198,10 @@ The browser route `/mcp` is the developer guide on the frontend origin. On the A
 
 Under `/api/chat/conversations`, POST creates, GET lists, GET and PATCH `/{cid}` retrieve and rename, POST `/{cid}/messages` returns JSON, POST `/{cid}/stream` streams the same execution, and GET `/{cid}/orders/{order_id}/stream` tracks status. Authenticate with a member token. Development also accepts evaluator bearers. The [chat contract](CHAT_API.md) covers turn UUIDs, prompt-bound replies, events and failures. The browser sees the displayed quote and public prompt ID. Only the coordinator has access to private checkout proofs within Genie.
 
+### Phase 6B application extensions
+
+These are implemented engineering choices. The official token contract and eight MCP schemas are unchanged. `GET /api/me/memory`, `PATCH /api/me/memory` and `DELETE /api/me/memory` use the member bearer and the [typed memory contract](PREFERENCE_MEMORY.md). `GET /api/genie/status` requires an authenticated reader and returns `{"state":"available","retry_after_seconds":0}` or a [documented availability state](PROVIDER_RELIABILITY.md). Voice and Hinglish use [existing chat routes](CHAT_API.md). External clients need none of these extensions.
+
 ## 8. Proposed walkthrough using v1
 
 The examples below use the ₹500 profile in section 1. The [Phase 4 report](PHASE_4_REPORT.md) separates observed results from examples. See the [Phase 3 report](PHASE_3_REPORT.md) for REST measurements using an ₹800 profile.

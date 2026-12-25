@@ -1,0 +1,70 @@
+# Render Blueprint for Twiggy Genie backend (FastAPI + Streamable HTTP MCP + Genie Agent).
+# No secrets are stored in this file. Configure every `sync: false` variable in the
+# Render Dashboard -> Service -> Environment before the first successful deploy.
+#
+# Plan note: `free` spins down after 15 minutes of inactivity (~50-60s cold start),
+# includes 512 MB RAM / ~0.1 CPU, and shares 750 free instance hours/month per workspace.
+# Upgrade this service to Starter ($7/month) only if always-on availability is required.
+services:
+  - type: web
+    name: twiggy-genie-api
+    runtime: python
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: pip install -r backend/requirements.txt && python -m pip check
+    # Bind to 0.0.0.0:$PORT and align internal MCP self-calls to the same loopback port.
+    # Keep --workers 1 because provider cooldown, rate limits, and active SSE turns are in-process.
+    startCommand: sh -c 'export MCP_SERVER_URL="http://127.0.0.1:${PORT:-10000}/mcp"; exec python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port "${PORT:-10000}" --workers 1 --no-access-log'
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.4"
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: JWT_ALGORITHM
+        value: HS256
+      - key: JWT_ISSUER
+        value: twiggy-genie
+      - key: JWT_API_AUDIENCE
+        value: twiggy-api
+      - key: JWT_MCP_AUDIENCE
+        value: twiggy-mcp
+      - key: ACCESS_TOKEN_TTL_MINUTES
+        value: "60"
+      # Replace with the exact deployed Vercel HTTPS origin (no trailing slash).
+      - key: ALLOWED_WEB_ORIGIN
+        sync: false
+      # JSON array including the actual Render hostname plus loopback for Genie self-calls.
+      # Example: ["localhost","localhost:*","127.0.0.1","127.0.0.1:*","twiggy-genie-api.onrender.com"]
+      - key: MCP_ALLOWED_HOSTS
+        sync: false
+      - key: LLM_PROVIDER
+        value: groq
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: GROQ_API_KEY
+        sync: false
+      - key: TRAVEL_SPEED_KMH
+        value: "20"
+      - key: SIMULATOR_SECONDS
+        value: "[30,60,120,180]"
+      - key: CONFIRMATION_TTL_SECONDS
+        value: "300"
+      - key: AGENT_MAX_ITERATIONS
+        value: "6"
+      - key: AGENT_MAX_TOOL_CALLS
+        value: "10"
+      - key: AGENT_REQUEST_TIMEOUT
+        value: "90"
+      - key: AGENT_TOOL_TIMEOUT
+        value: "35"
+      - key: AGENT_MAX_CONTEXT_MESSAGES
+        value: "12"
+      - key: AGENT_TRACKING_SECONDS
+        value: "200"

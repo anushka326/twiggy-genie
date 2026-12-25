@@ -26,7 +26,7 @@ Genie uses [the asynchronous client](backend/app/mcp/client.py). Supply a truste
 
 ## Data model
 
-PostgreSQL is hosted on Supabase for development. Alembic revision `0001_foundation` owns the first four tables below in the private `twiggy` schema. Revision `0002_commerce` adds the next seven tables, through `order_events`. Revision `0003_chat` adds two tables for a total of 13 application tables. SQLAlchemy 2 uses synchronous Psycopg 3 sessions scoped to each request. FastAPI runs the synchronous handlers in its worker pool, keeping the transaction boundaries straightforward. MCP runs authentication and tool execution in separate short-lived SQLAlchemy sessions via AnyIO workers. Neither session spans the time the user spends considering a preview. Pydantic 2 validates API inputs and outputs. Account times use timezone-aware `timestamptz` with UTC timestamps, prices and budgets are integer INR, and new application identities are UUIDs. Preserve source IDs and restrict deletion of referenced catalogue records.
+PostgreSQL is hosted on Supabase for development. Alembic revision `0001_foundation` owns the first four tables below in the private `twiggy` schema. Revision `0002_commerce` adds the next seven tables, through `order_events`. Revision `0003_chat` adds two tables. Revision `0004_food_memory` brings the total to 14 application tables. SQLAlchemy 2 uses synchronous Psycopg 3 sessions scoped to each request. FastAPI runs the synchronous handlers in its worker pool, keeping the transaction boundaries straightforward. MCP runs authentication and tool execution in separate short-lived SQLAlchemy sessions via AnyIO workers. Neither session spans the time the user spends considering a preview. Pydantic 2 validates API inputs and outputs. Account times use timezone-aware `timestamptz` with UTC timestamps, prices and budgets are integer INR, and new application identities are UUIDs. Preserve source IDs and restrict deletion of referenced catalogue records.
 
 Member signup inserts a user and profile in one transaction. Only the verified JWT subject selects the profile. Member writes lock the profile and increase its version so later previews can reject stale information. The evaluator route always inserts a fresh expiring account using the supplied profile and mean coordinates of all 20 restaurants in its city. Its bearer has MCP purpose. Identity reads and commerce accept this bearer. Only members can edit their profiles. See [account endpoints](docs/API_CONTRACT.md).
 
@@ -45,6 +45,7 @@ Member signup inserts a user and profile in one transaction. Only the verified J
 | `order_events` | `order_id FK, status, occurred_at`. PK `(order_id,status)` | Append once per transition. Index `(order_id,occurred_at)` for the timeline |
 | `conversations` | UUID, owner FK, title, sequence, JSON state, encrypted pending proof, active run and deadline, timestamps | Lock at claim and finish. Read by authenticated owner |
 | `agent_runs` | UUID, conversation FK, sequence, event UUID, reply prompt UUID, message, JSON response and timestamp | Unique event and sequence within the conversation. One row per user and assistant exchange |
+| `food_memory` | One user PK and FK, enabled, cuisine, spice, learn_after, updated_at | Explicit preferences and cutoff. Inferred counts come from owned non-cancelled receipt lines |
 
 Use database checks for scalar ranges and allowed values. Use the service transaction for cross-row rules such as totals and state transitions. Validate array entries against the reviewed tag set. With just 25 dishes per menu, start with indexed joins and an array overlap check. Add more indexes only after measuring real queries. No vector store or cache service is needed.
 
@@ -64,13 +65,19 @@ The implemented clock-driven simulator uses PLACED at 0 seconds, ACCEPTED at 30,
 
 ## How Genie decides what to do
 
-Use native function calling through one provider selected after a schema and reliability trial. Start with Groq or Gemini. Keep the provider adapter small so it can be changed without changing tool behavior.
+The current adapter uses Groq native function calling. A monotonic per-process cooldown protects the shared key and exposes only wait state and seconds to authenticated clients. [Failure handling](docs/PROVIDER_RELIABILITY.md) distinguishes a bounded read retry from actual MCP mutations.
 
 1. Load the owned conversation and profile. Ask `view_cart` for the current contents when resolving a line. Parse common amounts, exclusions, quantities and time limits outside the model. Save those limits with the chat and tighten them at the shopping boundary.
 2. A pending approval takes priority. Only a new explicit user yes for the shown snapshot advances it. A no cancels the pending action. An edit discards it and requires a new preview. Use a server-side coordinator for this branch, never a model-generated yes.
 3. With no clear dish or referent, ask **one** targeted question and stop. “Make it two” with an empty cart needs an item. With one referenced line, send an absolute `set` to two. For a milder swap, find a compatible item with lower spice and replace atomically after resolving any ambiguity.
 4. Expose allowed typed tools to the model. Validate arguments, inject stricter stored limits, enforce allowed actions and call the authenticated MCP endpoint. Redact results, stream a readable summary and update the cart from returned data. The model cannot dispatch `place_order`. Only the coordinator may do so via MCP.
 5. Stop on clarification, refusal, preview, user approval needed, completion or failure. Defaults are six model rounds, ten attempted tool calls and 90 seconds of agent execution per turn. Reject loops and duplicate writes. Stream safe response text, never premature success. A preview pauses the loop across turns.
+
+## Account memory and language
+
+The [SQL ranking](docs/PREFERENCE_MEMORY.md) orders distinct dishes by frequency, taste matches, recency and ID. The account snapshot is separate from chat context. Clearing moves a learning cutoff. Remembered items pass through the same MCP checks and consent states as fresh choices. The backend recognizes a limited set of [mixed-language commands](docs/MULTILINGUAL_SUPPORT.md) and preserves current profile restrictions. It treats unsupported mutations as ambiguous.
+
+The browser uses India time to choose a question. It never orders on a timer. [Speech input](docs/VOICE_ORDERING.md) edits the same draft and requires explicit submission. Output reads sanitized assistant text on request. Neither voice nor memory changes public MCP schemas.
 
 ## Web app
 

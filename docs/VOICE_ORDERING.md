@@ -1,0 +1,14 @@
+# Voice ordering
+
+The [chat composer](../frontend/src/Chat.tsx) uses [browser speech controls](../frontend/src/Voice.tsx). It sends the usual authenticated message over the chat stream. No separate permission, billing, transcription endpoint or audio upload exists on the Twiggy server.
+
+1. Use localhost for development or HTTPS when hosted. Pick **EN** (en-IN) or **हिं** (hi-IN). A fresh thread starts with English. Click the microphone to start. The browser may request permission.
+2. Speak one short request. Stop requests a final result. Cancel discards the recording attempt. Timeout is 20 seconds. A final result appends to the existing draft, with a 1,800-character limit for the combined text. Review spelling, quantities and exclusions, then edit or discard it.
+3. Only Send or an explicit Enter submits. A transcript of “yes” alone cannot place an order. Check the displayed preview first. Normal prompt binding, expiry, cart version, owner, safety and the additional high-value approval all apply.
+4. Use **Speak response** beside Genie to read assistant text on demand. The same language selection prefers a matching installed voice, then a related language, then browser defaults. Stop speaking, another response, starting recognition or leaving the thread stops the previous playback. No autoplay. The reader skips tool events, hidden secrets and UUIDs.
+
+Recognition support is detected via `SpeechRecognition` or `webkitSpeechRecognition` and a secure context. Synthesis depends independently on `speechSynthesis` and `SpeechSynthesisUtterance`. Missing support, denied access, missing input, silence, service errors or a language mismatch leave text usable. Browser support, installed voices and recognition of code-switching vary. See MDN on [recognition](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition), [playback](https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesis) and [secure microphone access](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia).
+
+**Privacy**. A browser vendor can process audio on a remote service. Use only synthetic orders while testing. Twiggy stores neither raw audio nor microphone permission state. Submitted transcripts become ordinary chat history and may reach the configured planner. Playback may be audible to others. Stop before switching users.
+
+[Vitest](../frontend/tests/voice.test.tsx) uses mocked speech APIs. [Chrome](../frontend/tests/browser/phase6b.spec.ts) uses a synthetic recognition interface only for the recording segment and real authenticated chat after Send. No physical microphone, vendor transcription, speaker audio, language quality or public HTTPS deployment was verified. Use [section K](MANUAL_TESTING_GUIDE.md#k-memory-language-and-speech) on the actual device before demonstrating live speech.

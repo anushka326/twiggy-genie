@@ -8,9 +8,13 @@ Order food through an MCP-capable assistant or a web chat. Built for AccioJob In
 
 **Phase 6A** ran all 40 official examples. [Evaluation results](#evaluation-results) include the 85% internal success rate, five provider errors and one unresolved case.
 
-![Twiggy Genie workspace](docs/screenshots/phase-5c/genie.png)
+**Phase 6B** adds [account memory](docs/PREFERENCE_MEMORY.md), [Hinglish and India-time suggestions](docs/MULTILINGUAL_SUPPORT.md), [voice controls](docs/VOICE_ORDERING.md) and [provider recovery](docs/PROVIDER_RELIABILITY.md). Try `Order my usual.` after a simulated purchase. Genie checks the current catalogue and waits for approval. Physical microphone and speaker checks are pending. See [the results](docs/PHASE_6B_REPORT.md), [technical walkthrough](docs/PHASE_6B_WALKTHROUGH.md) and [deployment checklist](docs/DEPLOYMENT_READINESS.md).
+
+![Twiggy Genie workspace](docs/screenshots/phase-6b/workspace-1440.png)
 
 Start with the [client and Inspector walkthrough](docs/MCP_CLIENT_SETUP.md), [eight tools and diagrams](docs/MCP_TOOLS.md), [contract](docs/API_CONTRACT.md) and [Phase 4 report](docs/PHASE_4_REPORT.md). For Genie see the [walkthrough and seven diagrams](docs/AGENT_ARCHITECTURE.md), [chat API](docs/CHAT_API.md), [frontend guide](docs/FRONTEND_INTEGRATION.md) and [measured results](docs/PHASE_5A_REPORT.md).
+
+**Location and checkout** · Review a one-time browser pin in Preferences or enter coordinates manually. Try `Show nearby restaurants.` for a current distance-sorted MCP search. Orders are simulated. No bank linking, charging or vendor transfer exists. [Personal walkthrough and payment audit](docs/LIVE_LOCATION_AND_PAYMENT_TESTING.md) · [Six Pune results](docs/PUNE_LOCATION_RESULTS.md)
 
 ## Run the web app on Windows
 
@@ -47,9 +51,9 @@ Set `DATABASE_URL` and `JWT_SECRET` privately as described in the [Phase 2 repor
 
 Open [Swagger UI](http://localhost:8000/docs), [health](http://localhost:8000/health) and [readiness](http://localhost:8000/ready). See the [PowerShell account walkthrough](docs/PHASE_2_REPORT.md) for signup and login. Never expose the database URI or JWT secret to the frontend.
 
-### Upgrading a seeded Phase 2, 3 or 4 workspace
+### Upgrading a seeded workspace
 
-Stop the old local server first. Preserve the private `.env`. Upgrade to `0003_chat` for two new tables. No reseed is required.
+Restart the API after migration. Preserve the private `.env`. The current head is `0004_food_memory`. An existing seeded database needs no reseed.
 
 ```powershell
 $py = ".\backend\.venv\Scripts\python.exe"
@@ -133,6 +137,8 @@ Invoke-RestMethod -Uri "$base/api/profile" -Headers $headers
 Choose **Streamable HTTP**, URL `http://localhost:8000/mcp` and set `Authorization` privately to `Bearer <token>` using the returned value. The server also accepts a member's `access_token`. Use `tools/list` to discover `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`. Invoke them with `tools/call`. Show the preview and wait for explicit approval. Above ₹2,000 show the total again and obtain a separate second approval. The [setup guide](docs/MCP_CLIENT_SETUP.md) covers Inspector and the [tool reference](docs/MCP_TOOLS.md) gives examples and schemas.
 
 ## Evaluation results
+
+**Phase 6B regression** passed 183 backend tests, 52 frontend tests, five Chrome workflows and 48 independent MCP scenarios with zero observed violations. In [two targeted checks](docs/PROVIDER_RELIABILITY.md), IDs 2 and 38 passed the initial rerun, 23 and 37 passed a focused follow-up, and 5 required review. ID 37 used a direct filtered MCP search. These partial runs leave the Phase 6A full-run score below unchanged.
 
 **M6 · 34 of 40 official examples passed (85%)** in our 24 December 2026 evaluation. This is an internal result. We attempted all 40 on one seeded local PostgreSQL database, with fresh evaluator accounts, actual chat SSE, Groq `openai/gpt-oss-120b` and authenticated MCP. The checker compared structured results with the original catalogue, saved approval prompt, cart and order history. Four feasible checkout requests reached a saved question. We withheld approval in this suite.
 

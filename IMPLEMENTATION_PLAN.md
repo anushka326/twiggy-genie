@@ -14,7 +14,7 @@ Solo schedule in IST for 21–27 December 2026. The participant supplied a deadl
 | 26 Dec | 6B — review measured failures, rehearse the walkthrough and deployment checks | Preserve [M6 evidence](docs/PHASE_6A_REPORT.md). Verify remote auth and streaming only after deployment approval |
 | 27 Dec | 7 — freeze changes, repeat checks, publish approved artifacts and rehearse walkthrough | By noon verify live endpoints and rerun smoke tests. By 6 PM finish README, results and submission review. Keep remaining time for outages |
 
-This is a tight schedule. Keep G1 and the live cart in the core experience. Drop optional memory, pushed updates and bonus work first. If all mandatory tests pass early, try a small time-of-day suggestion or Hinglish demo. A failed deployment check takes precedence. Pushes, deployments and any paid resources require explicit owner approval. A local rehearsal alone does not establish remote compatibility.
+Protect the verified checkout, live cart, memory, streaming and tracking paths during release preparation. Rehearse Hinglish, voice and the time suggestion on the target device. Leave shared ordering and weather for a later review. Pushes, deployments and any paid resources require explicit owner approval. A local rehearsal alone does not establish remote compatibility.
 
 ## Phase 2 implementation record
 
@@ -74,7 +74,18 @@ Keep the tested dependency set pinned. Run `pip check`, SDK and Inspector intero
 1. Verify the archive and create one fresh evaluator per original profile. Use ₹1,500 when no budget is supplied to avoid an artificial restriction on two servings. This supersedes the early ₹500 assumption. Keep the official ₹400 and every lower user cap.
 2. Send original text to authenticated chat and validate SSE, structured tool activity and owner-scoped state. Keep expected outcomes outside the application. For a feasible confirmation example, select a verified item and stop at the saved question. The official examples contain no affirmative follow-up.
 3. Verify actual approvals, races, expiry, time zones, injection, lifecycle and account separation in separate SDK and deterministic tests. Store timestamped, redacted evidence locally. Publish only the metrics and sanitized analysis.
-4. In Phase 6B, review the unresolved premises against any new organizer material. Measure hosted database latency separately, rehearse the walkthrough and prepare deployment checks. Require approval before public changes.
+4. Phase 6B kept the official profiles and missing venue unchanged. Separate synthetic checks exercise the ₹400 ceiling and ₹2,100 approvals.
+
+## Phase 6B implementation record
+
+1. Bounded provider recovery, structured failure categories and cooldown passed deterministic checks. A live retry recovered one search. Direct filtered MCP recovered another.
+2. Applied `0004_food_memory` after an isolated rollback rehearsal and target check. Verified ranking, cancellation, owner isolation, reset and repeat checkout across logins.
+3. Added mixed-language ordering, a meal suggestion, microphone drafts and optional speech playback. [Results](docs/PHASE_6B_REPORT.md) separate live, simulated and unverified device evidence.
+4. Shared ordering, weather and alternative providers remain deferred. Phase 7A should rehearse a private hosted environment with HTTPS, secrets, unbuffered streaming, the public MCP path and rollback checks. Obtain approval before publishing. [Readiness](docs/DEPLOYMENT_READINESS.md) lists the gates.
+
+## Pre-deployment location and payment review
+
+Completed local browser, commerce and MCP checks on synthetic Pune pins. Kept location review explicit and used a local catalogue hint. No banking service or third-party address lookup was added. Next validate [device access and checkout](docs/LIVE_LOCATION_AND_PAYMENT_TESTING.md) on the approved HTTPS origin.
 
 ## Decisions to revisit
 

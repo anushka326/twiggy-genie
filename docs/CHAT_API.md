@@ -78,6 +78,10 @@ The above duration illustrates the shape. See [observed timings](PHASE_5A_REPORT
 
 A chat stream normally begins with `message_started` and ends with `metrics` then `done`. Progress can precede the first text. A final save failure can add `error` and override the outcome with `SAVE_UNCERTAIN`. Trust the terminal outcome. The separate order subscription only emits changed `order_status` objects, optional `error` and `done`. It polls through MCP at ten-second intervals, ends on DELIVERED, CANCELLED, disconnect, error or the 200-second default deadline, and can be reopened for a fresh snapshot. A stream can end without a final frame on network interruption.
 
+## Account and availability extensions
+
+The composer sends reviewed speech transcripts as ordinary text. An exact supported Hinglish assent uses the same `reply_to_prompt_id` as English. Voice cannot submit automatically. [Memory](PREFERENCE_MEMORY.md) is account-scoped. Read and edit it at `/api/me/memory` with a member bearer. Chat outcomes include `memory_saved`, `memory_summary` and `memory_cleared`. Metrics can include `language`, `memory`, `meal` and `fallback`. Check [provider status](PROVIDER_RELIABILITY.md) at `GET /api/genie/status`. A cooldown short-circuit costs zero provider calls.
+
 ## Measurements
 
 `run_id` and `model` identify the run and configured model. `llm_requests` counts attempted provider requests. `tool_calls` counts attempted MCP calls including retries, excluding initialization and discovery. `successful_tools` and `failed_tools` split that count. `tools` stores ordered, safe terminal traces. `duration_ms` measures agent execution including discovery. `first_content_ms` is time to the first assistant text from that same start. API persistence and client transport add latency. The verifier independently measures client time.

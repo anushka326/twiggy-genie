@@ -64,6 +64,21 @@ Source of truth is the [official problem statement](PROBLEM_STATEMENT.md), suppl
 - [x] Exercise the original backend and frontend regression suites and verify UTC serialization with a non-UTC database session.
 - [ ] Resolve ambiguous official premises if organizers issue an addendum. Organizer scores and public HTTPS validation are unavailable.
 
+## Phase 6B
+
+- [x] Verify a bounded retry and cooldown, separate provider errors from invalid arguments and recheck five cases in [targeted results](docs/PROVIDER_RELIABILITY.md).
+- [x] Verify migration round trip, account memory, history cutoffs, same-account login, cross-user isolation and separate approvals.
+- [x] Run language, clock, browser speech mock, cart and checkout regressions. Preserve eight published schemas and repeat the independent MCP suite.
+- [x] Publish [verification evidence](docs/PHASE_6B_REPORT.md), personal checks, [bonus limits](docs/BONUS_FEATURES_REPORT.md) and Phase 7A readiness.
+- [ ] Verify microphone capture, voice quality, deployed HTTPS and hosted SSE on target devices after deployment approval.
+
+## Location and checkout audit
+
+- [x] Audit application and database paths for payment services. Keep simulation notices, the existing eight tools and approval gates.
+- [x] Verify permission denial, one-shot review, manual correction, location changes, authenticated recommendations and stale preview rejection.
+- [x] Compare [six synthetic Pune pins](docs/PUNE_LOCATION_RESULTS.md) and one out-of-area example. Record [browser and API evidence](docs/LIVE_LOCATION_AND_PAYMENT_TESTING.md).
+- [ ] Personal checks L01–L31 and HTTPS on actual hardware remain with the owner.
+
 ## Mandatory traceability
 
 Sub-IDs below are local tracking labels. Rows marked pending need implementation or evidence. M5 includes the budget traps from the evaluation section.
@@ -106,12 +121,12 @@ G1 is listed as good-to-have and also appears in the expected architecture. Incl
 | ID | Feature | Acceptance evidence | Status |
 | --- | --- | --- | --- |
 | G1 | Streaming and readable tool calls | First text arrives before completion and calls show safe arguments, outcomes and timing | Backend and Chrome verified |
-| G2 | Preference memory | Re-check first item of latest simulated order in this conversation. No cross-chat ranking or saved favorites | Partial |
+| G2 | Preference memory | [Saved tastes and ranking](docs/PREFERENCE_MEMORY.md) across chats and logins, cancellation, reset, current MCP validation and preview | Verified locally |
 | G3 | Tracking in chat | Bounded status subscription and shared tracking card. Server-driven PLACED to ACCEPTED and cancellation observed. Forced stream-reconnect testing remains | Implemented locally |
-| B1 | Voice in and out | Live spoken request and spoken response, with normal confirmation controls | Deferred |
-| B2 | Hinglish | Live mixed-language order, edit and clarification preserve restrictions and confirmation | Deferred |
+| B1 | Voice in and out | Editable drafts and opt-in response playback, browser API mocks and mobile UI | Implemented, hardware check pending |
+| B2 | Hinglish | Authenticated search, cart, memory and approval turns, mixed-language Groq pilot | Verified on supported examples |
 | B3 | Shared-link group ordering | Invited friends contribute through a scoped, expiring link without viewing personal data. Only the owner checks out | Deferred |
-| B4 | Time-of-day or weather suggestions | Show a relevant suggestion live and retain all guardrails. Prefer time of day to avoid another dependency | Deferred |
+| B4 | Time of day or weather | Four India-time windows with current MCP results. Weather deferred | Time path verified locally |
 
 ## Scoring and walkthrough
 

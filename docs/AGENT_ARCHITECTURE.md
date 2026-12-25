@@ -98,7 +98,7 @@ Load up to six completed turn pairs by default, trimming user and assistant text
 
 **Limits.** The saved profile stays active. User-declared recognized exclusions are added, diet becomes stricter and budget and ETA use the tighter caps. “Under ₹400” maps to an inclusive cap of ₹400 per the Phase 5A example. A group size can reduce the per-unit search ceiling. For common spice wording, spicy starts at 3/5, mild ends at 1/5 and “less spicy” reduces the focused level, defaulting to a maximum of 2 without a known level. A swap checks the original menu item and prefers a lower-priced eligible result. The optional `limits.min_spice` and `limits.max_spice` carry these checks into Commerce. Existing cart constraints persist until emptied. Explicit preference changes may therefore require starting over with an empty cart.
 
-**Memory scope.** Permanent restrictions come from the current profile. Change them through member profile routes. Conversation restrictions persist within that conversation. A request for “my usual” uses the first dish ID in the last simulated receipt in this chat, even if the order was later cancelled. Recheck the dish via MCP and disclose the suggestion source. No automatic add, inferred allergy, saved favorites or cross-chat ranking. This is partial G2.
+**Memory scope.** Profile restrictions apply to every conversation. Tighter requests live in chat state. [Account memory](PREFERENCE_MEMORY.md) uses explicit preferences and owner-filtered non-cancelled orders. A repeat can populate an empty cart after revalidation, then stops for approval. [Provider recovery](PROVIDER_RELIABILITY.md) and the [language adapter](MULTILINGUAL_SUPPORT.md) share the same coordinator.
 
 ## 4. Consent states
 
