@@ -77,7 +77,7 @@ def normalize(original):
     text = re.sub(r"\b(?:doodh|dudh)\b", "dairy", text)
     text = re.sub(r"\b(?:anda|ande)\b", "egg", text)
     text = re.sub(r"\b(?:shakahari|shaakahari)\b", "veg", text)
-    text = re.sub(r"(\d+) *(?:rupaye|rupay|rupees|rs\.?)?(?: ke)? (?:andar|se kam|tak)\b", r"under \1", text)
+    text = re.sub(r"(?:(?<=[\s,(])|^)(?:₹|rs\.?|inr)?\s*(\d+) *(?:rupaye|rupay|rupees|rs\.?|inr)?(?: ke)? (?:andar|se kam|tak)\b", r"under \1", text)
     text = re.sub(r"\b(?:bina) (\w+)|(\w+) ke bina\b", lambda m: "without " + (m[1] or m[2]), text)
     text = re.sub(r"\b(\w+) se allerg", r"\1 allerg", text)
     return text, True, None
@@ -127,7 +127,7 @@ def search_args(text):
     generic = set("mujhe kuch khana chahiye chahie veg vegetarian jain spicy dikhao dikha do batao "
                   "mere liye under andar minute minutes min mein me kya mil sakta hai hain se ke "
                   "allergy allergic safe option options food bina without no avoid free aur please dijiye "
-                  "quick fast chaiye rupaye tak rs inr budget do jaldi".split())
+                  "quick fast chaiye rupaye tak rs inr budget do jaldi koi dish dishes".split())
     if any(w not in generic and not any(re.fullmatch(p, w) for p in policy.TAGS.values()) for w in words):
         return None
     return args if args or words & {"veg", "vegetarian", "jain", "spicy", "khana", "food",

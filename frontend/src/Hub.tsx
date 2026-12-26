@@ -86,8 +86,9 @@ export default function Hub() {
         <p>
           Use a member access token or a fresh evaluator token from the{' '}
           <a href={repo + '#how-to-obtain-a-test-token'}>token guide</a>. Keep credentials private.
-          Inspector and the independent Python SDK client have been verified locally. Commercial
-          assistant compatibility remains unverified.
+          The independent Python SDK client has been verified against the hosted HTTPS endpoint, and
+          MCP Inspector has been verified locally. Commercial assistant compatibility remains
+          unverified.
         </p>
         <h2>Eight shopping tools</h2>
         <p>

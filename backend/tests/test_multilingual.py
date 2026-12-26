@@ -16,6 +16,9 @@ pytestmark = pytest.mark.postgres
     ("Bina doodh veg options batao", "milk"),
     ("मुझे ३०० रुपये के अंदर शाकाहारी खाना चाहिए", "budget"),
     ("Mujhe masala dosa chahiye", "dosa"),
+    ("Koi spicy veg dish ₹250 ke andar dikhao.", "spicy_veg_250"),
+    ("Koi veg dish 250 ke andar dikhao.", "veg_250"),
+    ("Mujhe ₹300 ke andar kuch vegetarian dikhao.", "budget"),
 ])
 def test_hinglish_search(member, request_text, check):
     answer = member.turn(request_text)
@@ -27,6 +30,10 @@ def test_hinglish_search(member, request_text, check):
         assert "peanut" not in card["allergens"]
         if check == "budget":
             assert card["price"] <= 300 and card["veg_type"] == "veg"
+        if check == "spicy_veg_250":
+            assert card["price"] <= 250 and card["veg_type"] == "veg" and card["spice_level"] >= 3
+        if check == "veg_250":
+            assert card["price"] <= 250 and card["veg_type"] == "veg"
         if check == "spice":
             assert card["spice_level"] >= 3 and card["cuisine"] == "South Indian"
         if check == "eta":
@@ -38,6 +45,32 @@ def test_hinglish_search(member, request_text, check):
         if check == "dosa":
             assert "masala dosa" in card["name"].lower()
     assert not member.api(url="/api/cart")["cart"]["items"]
+
+
+def test_hinglish_normalization_and_search_args_unit():
+    from app.agent import language, policy
+
+    text, hinglish, op = language.normalize("Koi spicy veg dish ₹250 ke andar dikhao.".casefold())
+    assert hinglish and op is None and "₹" not in text and "under 250" in text
+    assert language.search_args(text) == {}
+    limits = policy.update_limits({}, text)
+    assert limits.max_total == 250 and limits.diet == "veg" and limits.min_spice == 3
+
+    text2, hinglish2, _ = language.normalize("Koi veg dish 250 ke andar dikhao.".casefold())
+    assert hinglish2 and "under 250" in text2 and language.search_args(text2) == {}
+
+    text3, hinglish3, _ = language.normalize("Mujhe ₹300 ke andar kuch vegetarian dikhao.".casefold())
+    assert hinglish3 and "₹" not in text3 and "under 300" in text3 and language.search_args(text3) == {}
+
+    # Preserve English, named-restaurant, named-dish, and ambiguous boundaries.
+    eng_text, eng_h, _ = language.normalize("Show me vegetarian dishes under ₹250.".casefold())
+    assert not eng_h and policy.update_limits({}, eng_text).max_total == 250
+    eng2, eng2_h, _ = language.normalize("Suggest something spicy under 300.".casefold())
+    assert not eng2_h and policy.update_limits({}, eng2).max_total == 300
+    assert language.search_args("koi restaurant r035 dikhao") is None
+    assert language.search_args("mujhe masala dosa chahiye") == {"dish_name": "masala dosa"}
+    assert language.search_args("koi kuch batao") is None
+    assert language.search_args("koi dish dikhao") is None
 
 
 @pytest.mark.parametrize("text,quantity", [("Ek aur add karo.", 2), ("Quantity do kar do.", 2),

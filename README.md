@@ -1,14 +1,66 @@
 # Twiggy Genie
 
-Order food through an MCP-capable assistant or a web chat. Built for AccioJob India AI Open 2026, Round 2, AI Engineer — Build.
+Order food through any MCP-capable AI assistant or Genie's web chat — safely, deterministically, and under strict user guardrails. Built for **AccioJob India AI Open 2026, Round 2 — AI Engineer (Build)**.
 
-**Phase 5B** adds the React web app to Genie, Commerce and authenticated [MCP](http://localhost:8000/mcp). Discover dishes, edit one shared cart, inspect real tool calls and approve simulated orders. No real payments or deliveries. See [the user guide](docs/USER_GUIDE.md), [Phase 5B report](docs/PHASE_5B_REPORT.md) and [browser evidence](docs/BROWSER_TEST_REPORT.md).
+## Live Production Deployment
+
+| Service | Public URL | Status |
+| --- | --- | --- |
+| **Web App (Vercel Hobby)** | https://twiggy-genie-gules-phi.vercel.app | Live |
+| **Backend API (Render Free)** | https://twiggy-genie-api-pt6w.onrender.com | Live (`GET /health`, `GET /ready`, `GET /docs`) |
+| **Public MCP Endpoint (Streamable HTTP)** | https://twiggy-genie-api-pt6w.onrender.com/mcp | Live (`Authorization: Bearer <token>`) |
+| **Evaluator Token Endpoint** | `POST https://twiggy-genie-api-pt6w.onrender.com/api/eval/token` | Live (returns `{"token": "..."}`) |
+
+> **Demo payment & simulated delivery:** No real payment gateway, bank account, or restaurant delivery integration exists. Checkout explicitly displays **"Demo payment — no real money will be deducted."** Orders progress through a restart-safe database simulator (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`).
+>
+> **Free-tier hosting notes:** Render Free spins down after 15 minutes of inactivity (~50–60 s cold start on the first request). Supabase Free pauses after 7 days of inactivity. Warm up `GET /health` before live evaluation demos.
+
+## Overview & Architecture
+
+Twiggy Genie solves safe AI food ordering by keeping business rules, ownership checks, dietary/allergen filters, budget enforcement, and two-step confirmation checks **in code and PostgreSQL transactions** rather than relying on LLM prompts alone.
+
+```text
+React / Vite SPA (Vercel) ──HTTPS / SSE──► FastAPI + Genie Agent (Render, 1 worker)
+                                                 │                     │
+External AI / MCP Client ──Streamable HTTP──► /mcp (8 official tools) │ Groq Cloud
+                                                 ▼                     │ (openai/gpt-oss-120b)
+                                      Services & Guardrails ◄──────────┘
+                                                 ▼
+                               Supabase PostgreSQL (schema: twiggy, head: 0004_food_memory)
+```
+
+### Key Implemented Features
+
+- **Accounts & profiles (`M1`):** Argon2id signup/login, HS256 JWTs, per-user isolation, saved city/coordinates, diet (`veg`, `jain`, `eggetarian`, `nonveg`), allergen exclusions, and default budget.
+- **Commerce API (`M2`):** 120 official restaurants & 3,000 dishes across 6 Indian cities, straight-line distance + prep-time ETA, closed-restaurant blocking, single-restaurant shared cart, and restart-safe simulated order lifecycle (`PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`).
+- **Remote MCP server (`M3`):** Authenticated stateless Streamable HTTP at `/mcp` exposing all 8 required tools with typed object input/output schemas.
+- **Genie AI agent (`M4`):** Streaming SSE chat powered by Groq `openai/gpt-oss-120b` over the real MCP endpoint, visible tool-call traces, multi-turn cart edits, clarifying questions, and preview-then-approve checkout.
+- **Code-level guardrails (`M5`):** Enforces diet, all 7 allergens, budgets, closed restaurants, prompt-injection stripping (`description` omitted from projections), unexpired single-use confirmation IDs, and a separate second approval strictly above ₹2,000.
+- **Evaluations (`M6`):** Reproducible harness (`evals/`) — 34/40 (85%) internal full run preserved below, plus 48/48 independent MCP protocol & adversarial checks.
+- **Additional features:** Order-specific live SSE tracking (`G3`), persistent preference memory (`G2`), Hinglish normalization and ordering, browser voice input/TTS controls (physical device check pending), time-of-day meal prompts, and one-shot browser location pin review with manual fallback.
+
+### Eight Official MCP Tools
+
+| Tool | Purpose |
+| --- | --- |
+| `search_restaurants` | Search open/matching restaurants in the user's city with dietary, spice, price, ETA, rating, and distance filters |
+| `get_menu` | Retrieve eligible dishes and estimates for one restaurant (descriptions omitted) |
+| `add_to_cart` | Add, set quantity, replace, remove, or clear cart items with strict guardrail checks |
+| `view_cart` | Inspect current cart items, totals, ETA, and effective limits |
+| `preview_order` | Return a 5-minute quote and private single-use `confirmation_id` |
+| `place_order` | Requires valid `confirmation_id` and explicit `approval: "yes"`; issues a separate second challenge strictly above ₹2,000 |
+| `track_order` | Retrieve status and history for an owned simulated order |
+| `cancel_order` | Cancel an eligible (`PLACED` / `ACCEPTED`) owned order |
+
+**Phase 7A / 7B verification:** [Hosted verification report](docs/HOSTED_VERIFICATION_REPORT.md) · [Phase 7B final evaluation](docs/PHASE_7B_FINAL_EVALUATION.md) · [Phase 8 final report](docs/PHASE_8_FINAL_REPORT.md) · [Final submission checklist](docs/FINAL_SUBMISSION_CHECKLIST.md)
+
+**Phase 5B** adds the React web app to Genie, Commerce and authenticated `/mcp`. Discover dishes, edit one shared cart, inspect real tool calls and approve simulated orders. See [the user guide](docs/USER_GUIDE.md), [Phase 5B report](docs/PHASE_5B_REPORT.md) and [browser evidence](docs/BROWSER_TEST_REPORT.md).
 
 **Phase 5C** adds [dish-specific imagery](docs/DISH_IMAGE_INVENTORY.md), venue covers and nearest-first discovery using the saved delivery pin. See the [verification report](docs/PHASE_5C_REPORT.md), [manual tests](docs/MANUAL_TESTING_GUIDE.md), [personal results tracker](docs/MANUAL_TEST_RESULTS.csv) and [six-minute demo](docs/DEMO_WALKTHROUGH.md).
 
 **Phase 6A** ran all 40 official examples. [Evaluation results](#evaluation-results) include the 85% internal success rate, five provider errors and one unresolved case.
 
-**Phase 6B** adds [account memory](docs/PREFERENCE_MEMORY.md), [Hinglish and India-time suggestions](docs/MULTILINGUAL_SUPPORT.md), [voice controls](docs/VOICE_ORDERING.md) and [provider recovery](docs/PROVIDER_RELIABILITY.md). Try `Order my usual.` after a simulated purchase. Genie checks the current catalogue and waits for approval. Physical microphone and speaker checks are pending. See [the results](docs/PHASE_6B_REPORT.md), [technical walkthrough](docs/PHASE_6B_WALKTHROUGH.md) and [deployment checklist](docs/DEPLOYMENT_READINESS.md).
+**Phase 6B** adds [account memory](docs/PREFERENCE_MEMORY.md), [Hinglish and India-time suggestions](docs/MULTILINGUAL_SUPPORT.md), [voice controls](docs/VOICE_ORDERING.md) and [provider recovery](docs/PROVIDER_RELIABILITY.md). Try `Order my usual.` after a simulated purchase. Physical microphone, speaker, and GPS checks remain pending (`MANUAL_TEST_REQUIRED`). See [the results](docs/PHASE_6B_REPORT.md), [technical walkthrough](docs/PHASE_6B_WALKTHROUGH.md) and [deployment checklist](docs/DEPLOYMENT_READINESS.md).
 
 ![Twiggy Genie workspace](docs/screenshots/phase-6b/workspace-1440.png)
 
@@ -118,10 +170,10 @@ The backend packages live inside `app` to give them one import root and avoid sh
 
 ## How to obtain a test token
 
-Run this in another PowerShell session with the server running. Each request creates a fresh user. The example keeps the token in memory.
+Run this in PowerShell against either the **hosted production backend** (`https://twiggy-genie-api-pt6w.onrender.com`) or a local server (`http://127.0.0.1:8000`). Each request creates a fresh isolated user and keeps the token in memory.
 
 ```powershell
-$base = 'http://127.0.0.1:8000'
+$base = 'https://twiggy-genie-api-pt6w.onrender.com'
 $profile = @{
     diet = 'veg'
     allergens = @('peanut')
@@ -134,7 +186,15 @@ Invoke-RestMethod -Uri "$base/api/auth/me" -Headers $headers
 Invoke-RestMethod -Uri "$base/api/profile" -Headers $headers
 ```
 
-Choose **Streamable HTTP**, URL `http://localhost:8000/mcp` and set `Authorization` privately to `Bearer <token>` using the returned value. The server also accepts a member's `access_token`. Use `tools/list` to discover `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`. Invoke them with `tools/call`. Show the preview and wait for explicit approval. Above ₹2,000 show the total again and obtain a separate second approval. The [setup guide](docs/MCP_CLIENT_SETUP.md) covers Inspector and the [tool reference](docs/MCP_TOOLS.md) gives examples and schemas.
+Or with `curl` (Linux/macOS/Windows):
+
+```sh
+curl -sS -X POST https://twiggy-genie-api-pt6w.onrender.com/api/eval/token \
+  -H "Content-Type: application/json" \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+```
+
+Choose **Streamable HTTP**, URL `https://twiggy-genie-api-pt6w.onrender.com/mcp` (or `http://localhost:8000/mcp` locally) and set `Authorization` privately to `Bearer <token>` using the returned value. The server also accepts a member's `access_token`. Use `tools/list` to discover `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order` and `cancel_order`. Invoke them with `tools/call`. Show the preview and wait for explicit approval. Above ₹2,000 show the total again and obtain a separate second approval. The [setup guide](docs/MCP_CLIENT_SETUP.md) covers Inspector and the [tool reference](docs/MCP_TOOLS.md) gives examples and schemas.
 
 ## Evaluation results
 
@@ -178,6 +238,12 @@ All 55 Phase 3 backend tests passed in 451.21 seconds, including the 27 previous
 
 On 22 December 2026, all 27 Phase 2 Pytest tests passed in 96.42 seconds. The real Uvicorn HTTP smoke test also passed. See [Phase 2 results](docs/PHASE_2_REPORT.md) for the earlier connectivity failures, test isolation and known limits.
 
+## Known Limitations
+
+- **Free-tier hosting:** Render Free sleeps after 15 minutes of inactivity (~50–60 s cold start); Supabase Free pauses after 7 days of inactivity.
+- **Groq quota:** Organization-level free-tier rate limits apply; bounded cooldown/retry logic protects UX without bypassing limits.
+- **Physical device tests pending:** Real microphone capture, speaker TTS playback, physical GPS accuracy, and external hosted MCP Inspector connection remain marked `MANUAL_TEST_REQUIRED` in [docs/PHASE_8_FINAL_REPORT.md](docs/PHASE_8_FINAL_REPORT.md).
+- **Competition dataset redistribution:** The official competition archive (`1797832421911-twiggy_genie_v1.zip`) and `data/raw/*` are excluded from Git pending redistribution permission.
 
 ## Project attribution
 
