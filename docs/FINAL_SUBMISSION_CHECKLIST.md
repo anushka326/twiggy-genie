@@ -42,7 +42,8 @@
 - [x] `BUG-02` + `F-03` + `F-04` (Hinglish `₹`, Western/Indian comma grouping like `₹1,250` / `₹1,25,000`, `250/-`, `koi`/`dish`, malformed-number rejection) fixed and unit-tested (`backend/app/agent/language.py`, `backend/tests/test_multilingual.py`).
 - [x] `F-02` resolved: sanitized `docs/PHASE_8_FINAL_REPORT.md` published so all `README.md` relative links resolve on GitHub.
 - [x] `F-06` documented: strict production origin validation retained; proxy-mode MCP Inspector instructions added to [MANUAL_TESTING_GUIDE.md](MANUAL_TESTING_GUIDE.md#connecting-external-mcp-inspector-to-production-proxy-mode--f-06).
-- [x] `README.md`, `ARCHITECTURE.md`, `COPYRIGHT.md`, `docs/HOSTED_VERIFICATION_REPORT.md`, `docs/PHASE_7B_FINAL_EVALUATION.md`, `docs/PHASE_8_FINAL_REPORT.md`, `docs/PHASE_9_FINAL_REPORT.md`, and `docs/MANUAL_TESTING_GUIDE.md` ready.
+- [x] `BUG-03`–`BUG-08` & Discover pagination fixed, deployed (`199bdf6`), and verified live (see [REAL_USER_ACCEPTANCE_REPORT.md](REAL_USER_ACCEPTANCE_REPORT.md) — **68/68** backend unit tests, **63/63** frontend Vitest + build).
+- [x] `README.md`, `ARCHITECTURE.md`, `COPYRIGHT.md`, `docs/HOSTED_VERIFICATION_REPORT.md`, `docs/PHASE_7B_FINAL_EVALUATION.md`, `docs/PHASE_8_FINAL_REPORT.md`, `docs/PHASE_9_FINAL_REPORT.md`, `docs/REAL_USER_ACCEPTANCE_REPORT.md`, and `docs/MANUAL_TESTING_GUIDE.md` ready.
 - [ ] **Manual check — Confirm Render deployed commit (`F-01`):** Open Render Dashboard → `twiggy-genie-api` → **Events** and confirm the latest commit on `main` shows **`Live`** (trigger **Manual Deploy → Deploy latest commit** if needed).
 - [ ] **Manual check — Physical device verification** (`MANUAL_TEST_REQUIRED` — see `P01–P18` in [MANUAL_TESTING_GUIDE.md](MANUAL_TESTING_GUIDE.md#production-quick-test-checklist-deployed-app)):
   - [ ] Microphone & speech recognition on `/chat` (`P14`)
