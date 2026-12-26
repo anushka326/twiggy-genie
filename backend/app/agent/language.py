@@ -10,6 +10,13 @@ HINT = re.compile(r"[\u0900-\u097f]|\b(?:mujhe|mere|mera|meri|dikha\w*|batao|kya
                   r"karo|andar|hai|hain|rupay\w*|kahan|kaha|kidhar|teekha|teekhi|mirch|bina|"
                   r"aur|milta|wala|chalega|dijiye|hamesha|kar do|mat|nahi|nahin|yaad|pasand|chahie)\b")
 DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+# Accept plain, Western (1,250), and Indian (1,25,000) digit grouping only; never truncate malformed amounts.
+BUDGET = re.compile(
+    r"(?<![\w.,-])(?:₹|rs\.?|inr)?\s*"
+    r"(\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:,\d{3})+|\d+)"
+    r"(?![\d.,])(?:/-)?"
+    r" *(?:rupaye|rupay|rupees|rs\.?|inr)?(?: ke)? (?:andar|se kam|tak)\b"
+)
 WORDS = {
     "मुझे": "mujhe", "चाहिए": "chahiye", "खाना": "khana", "रुपये": "rupaye",
     "के": "ke", "अंदर": "andar", "शाकाहारी": "veg", "वेज": "veg", "जैन": "jain",
@@ -77,7 +84,7 @@ def normalize(original):
     text = re.sub(r"\b(?:doodh|dudh)\b", "dairy", text)
     text = re.sub(r"\b(?:anda|ande)\b", "egg", text)
     text = re.sub(r"\b(?:shakahari|shaakahari)\b", "veg", text)
-    text = re.sub(r"(?:(?<=[\s,(])|^)(?:₹|rs\.?|inr)?\s*(\d+) *(?:rupaye|rupay|rupees|rs\.?|inr)?(?: ke)? (?:andar|se kam|tak)\b", r"under \1", text)
+    text = BUDGET.sub(lambda m: "under " + m[1].replace(",", ""), text)
     text = re.sub(r"\b(?:bina) (\w+)|(\w+) ke bina\b", lambda m: "without " + (m[1] or m[2]), text)
     text = re.sub(r"\b(\w+) se allerg", r"\1 allerg", text)
     return text, True, None

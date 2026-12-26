@@ -73,6 +73,45 @@ def test_hinglish_normalization_and_search_args_unit():
     assert language.search_args("koi dish dikhao") is None
 
 
+@pytest.mark.parametrize("query,expected_max,expect_hinglish", [
+    ("Koi spicy veg dish ₹250 ke andar dikhao.", 250, True),
+    ("Koi spicy veg dish ₹1,250 ke andar dikhao.", 1250, True),
+    ("Koi veg dish 1,250 ke andar dikhao.", 1250, True),
+    ("Koi veg dish 250/- ke andar dikhao.", 250, True),
+    ("Koi veg dish ₹250/- ke andar dikhao.", 250, True),
+    ("Mujhe 2,000 rupaye ke andar khana dikhao.", 2000, True),
+    ("Mujhe ₹1,25,000 ke andar khana dikhao.", 125000, True),
+    ("Show vegetarian dishes under ₹1,250.", 1250, False),
+    ("Show me food under 250.", 250, False),
+])
+def test_budget_normalization_valid_formats(query, expected_max, expect_hinglish):
+    from app.agent import language, policy
+
+    text, hinglish, op = language.normalize(query.strip().casefold())
+    assert hinglish is expect_hinglish and op is None
+    limits = policy.update_limits({}, text)
+    assert limits.max_total == expected_max
+    if expect_hinglish:
+        assert "₹" not in text and f"under {expected_max}" in text
+
+
+@pytest.mark.parametrize("query", [
+    "Koi veg dish ₹1,25 ke andar dikhao.",
+    "Koi veg dish ₹1,,250 ke andar dikhao.",
+    "Koi veg dish ₹-250 ke andar dikhao.",
+    "Koi veg dish 250.50 ke andar dikhao.",
+    "Koi veg dish 12,3456 ke andar dikhao.",
+    "Koi spicy veg dish r035 ke andar dikhao.",
+])
+def test_budget_normalization_rejects_malformed_amounts(query):
+    from app.agent import language, policy
+
+    text, hinglish, op = language.normalize(query.strip().casefold())
+    assert hinglish and op is None
+    assert "under " not in text
+    assert policy.update_limits({}, text).max_total is None
+
+
 @pytest.mark.parametrize("text,quantity", [("Ek aur add karo.", 2), ("Quantity do kar do.", 2),
                                           ("Isko teen karo", 3)])
 def test_hinglish_edit(member, text, quantity):

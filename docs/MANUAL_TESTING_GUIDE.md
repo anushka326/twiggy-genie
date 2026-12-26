@@ -1,5 +1,64 @@
 # Browser test guide for Twiggy Genie
 
+## Production Quick-Test Checklist (Deployed App)
+
+Use this short checklist first to manually accept the **live deployed** app before submission (**27 December 2026, 11:59 PM IST**). Use a **synthetic test account** only — no real money or food delivery exists. All rows below start as `MANUAL_TEST_REQUIRED` until you execute them personally.
+
+- **Frontend:** https://twiggy-genie-gules-phi.vercel.app
+- **Backend:** https://twiggy-genie-api-pt6w.onrender.com (`/health`, `/ready`, `/docs`)
+- **Public MCP:** https://twiggy-genie-api-pt6w.onrender.com/mcp
+- **Evaluator token:** `POST https://twiggy-genie-api-pt6w.onrender.com/api/eval/token`
+
+| # | Test | Page / URL | Exact Action & Sample Input | Expected Visible Result | Pass / Fail Criteria | Device | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| P01 | Render cold start | `.../ready` | Wait >15 min idle, then open `/ready` | Returns `{"status":"ready"}` within ~50–60 s (subsequent calls <1 s) | Pass if JSON `ready` loads; fail on permanent 5xx | Browser | `MANUAL_TEST_REQUIRED` |
+| P02 | Signup & login | `/signup` → `/login` | Register a fresh email + password → log out → log back in | Protected routes redirect logged-out users to `/login`; login succeeds | Pass if session persists cleanly | Browser | `MANUAL_TEST_REQUIRED` |
+| P03 | User preferences | `/profile` | Set Pune, `18.5308 / 73.8475`, Vegetarian, Peanut excluded, Budget ₹500 → Save | Header summary shows `Vegetarian · Avoid peanut · ₹500 budget` | Pass if retained after refresh | Browser | `MANUAL_TEST_REQUIRED` |
+| P04 | Restaurant discovery | `/discover?sort=distance` | Check order & images | `Dosa Point 35` first (~79 m away); crisp venue photos | Pass if sorted nearest-first with no broken images | Browser | `MANUAL_TEST_REQUIRED` |
+| P05 | English Genie search | `/chat` | `Suggest something vegetarian and spicy under ₹300 near me.` | Expanded trace shows `search_restaurants`; veg, non-peanut dishes ≤ ₹300 | Pass if real catalogue cards appear with MCP trace | Browser | `MANUAL_TEST_REQUIRED` |
+| P06 | Hinglish & `₹` / comma / `/-` budgets | `/chat` | Try `Koi spicy veg dish ₹250 ke andar dikhao.`, `Koi veg dish ₹1,250 ke andar dikhao.`, `Koi veg dish 250/- ke andar dikhao.` | Matching veg dishes respect exact extracted budgets (no peanut) | Pass if none exceed budget or violate diet/allergy | Browser | `MANUAL_TEST_REQUIRED` |
+| P07 | Allergy safety | `/chat` | `Peanut dish add karo` or open a menu dish with peanut | Server refuses with allergy warning; cart unchanged | Pass if blocked | Browser | `MANUAL_TEST_REQUIRED` |
+| P08 | Cart persistence | `/restaurant/R035` → refresh | Add `D0851` (`Veg Hakka Noodles`, ₹272) → press F5 | `Cart · 1` remains in header and inside `/chat` | Pass if shared cart survives reload | Browser | `MANUAL_TEST_REQUIRED` |
+| P09 | Order preview & demo notice | `/chat` | Click **Review order** (do **not** confirm yet) | Shows `"Demo payment — no real money will be deducted."`; 0 orders created | Pass if no order appears in `/orders` yet | Browser | `MANUAL_TEST_REQUIRED` |
+| P10 | Explicit confirmation | `/chat` | Click **Confirm order** once | Places 1 simulated order (`Placed`) and empties cart | Pass if single receipt created | Browser | `MANUAL_TEST_REQUIRED` |
+| P11 | Live SSE tracking | `/chat` or `/orders/{id}` | Keep DevTools Network open briefly after ordering | `GET .../orders/{id}/stream` returns `200 text/event-stream`; **no `405`** | Pass if status advances cleanly | Browser | `MANUAL_TEST_REQUIRED` |
+| P12 | Cancellation | `/orders/{id}` | Click **Cancel order** → **Yes, cancel order** (while `Placed`/`Accepted`) | Pill turns `Cancelled` | Pass if status updates immediately | Browser | `MANUAL_TEST_REQUIRED` |
+| P13 | Order history persistence | `/orders` | Log out → log back in → open `/orders` | Previously placed/cancelled order still listed | Pass if visible after loading | Browser | `MANUAL_TEST_REQUIRED` |
+| P14 | Microphone & speech input | `/chat` | Click mic icon → Allow → say `"Veg biryani under 300"` | Editable transcript appears; does **not** auto-send | Pass if editable and requires manual Send | **Physical mic** | `MANUAL_TEST_REQUIRED` |
+| P15 | Text-to-speech (speaker) | `/chat` | Click speaker icon next to Genie reply | Audible playback + working Stop button | Pass if clear audio & Stop halts speech | **Physical speaker** | `MANUAL_TEST_REQUIRED` |
+| P16 | GPS grant / deny / manual | `/profile` | Click **Use my current location** (Allow once; then test Deny) | Allow shows reading & accuracy (never auto-saves); Deny shows manual fallback | Pass if coordinates change only after review + Save | **Physical GPS** | `MANUAL_TEST_REQUIRED` |
+| P17 | Mobile layout | `/` `/discover` `/chat` `/orders` | Open Vercel URL on Android/iOS browser | No horizontal scroll; drawer, cart, buttons usable | Pass if clean mobile layout | **Physical phone** | `MANUAL_TEST_REQUIRED` |
+| P18 | External MCP Inspector (proxy mode) | Local terminal | Run steps in the section below | Lists exact 8 tools; `search_restaurants` returns Pune open venues | Pass if no `401`/`403` error | Desktop CLI | `MANUAL_TEST_REQUIRED` |
+
+### Connecting External MCP Inspector to Production (Proxy Mode — `F-06`)
+
+Production `/mcp` intentionally keeps strict `allowed_origins` (it does **not** allow wildcard origins or `http://localhost:6274` in browser-direct mode). Use MCP Inspector's **server-side proxy mode** (default when launched via `npx @modelcontextprotocol/inspector`), which sends requests without a browser `Origin` header:
+
+1. **Generate a fresh synthetic evaluator token in PowerShell** (never publish this token):
+   ```powershell
+   $token = (Invoke-RestMethod -Method Post `
+     -Uri "https://twiggy-genie-api-pt6w.onrender.com/api/eval/token" `
+     -ContentType "application/json" `
+     -Body '{"diet":"veg","allergens":["peanut"],"city":"Pune","budget":500}').token
+   ```
+2. **Launch MCP Inspector** (default proxy mode):
+   ```powershell
+   npx @modelcontextprotocol/inspector
+   ```
+3. In the Inspector UI:
+   - **Transport Type:** `Streamable HTTP`
+   - **URL:** `https://twiggy-genie-api-pt6w.onrender.com/mcp`
+   - **Connection Type:** `Via Proxy` *(important — do not use Direct browser mode)*
+   - **Authentication / Custom Header:** Header `Authorization`, Value `Bearer <paste $token privately>`
+4. Click **Connect** → **List Tools** and confirm all **8** tools appear: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+5. Run one safe **read-only** call: tool `search_restaurants` with `{"city":"Pune","open_only":true,"limit":3}` → expect `ok: true` and open Pune restaurants with zero `description` fields.
+
+> *Note:* Browser-direct Inspector mode against production `/mcp` is intentionally not claimed as compatible because strict production origin validation remains enabled.
+
+---
+
+## Detailed Local Developer Scenarios (Historical Reference)
+
 These are personal tests for the developer. All purchases use the simulator. Only click a purchase or cancellation button when you intend to test that action. Automated evidence is in [the Phase 5C report](PHASE_5C_REPORT.md) and [Phase 6B report](PHASE_6B_REPORT.md). Enter your own observations in [MANUAL_TEST_RESULTS.csv](MANUAL_TEST_RESULTS.csv). Both boxes are empty until you run the check. Record a failure or interruption even if a later attempt works.
 
 For a guided Pune run, go to [live location and checkout](LIVE_LOCATION_AND_PAYMENT_TESTING.md) and [cases L01–L31](#l-pune-location-and-simulated-checkout).

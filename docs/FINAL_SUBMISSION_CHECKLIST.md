@@ -38,15 +38,19 @@
 - [x] Frontend live on Vercel (exact Render URL baked into `VITE_API_BASE_URL`, exact Vercel origin set in `ALLOWED_WEB_ORIGIN`).
 - [x] All 8 official MCP tools verified live via independent Python MCP SDK over HTTPS.
 - [x] `BUG-01` (order-specific SSE HTTP 405) fixed, deployed, and verified live (`HTTP 200 text/event-stream`).
-- [x] `BUG-02` (Hinglish `₹` regex + `koi`/`dish` vocabulary) fixed and regression-tested (pending Phase 8 push & smoke test).
-- [x] `README.md`, `ARCHITECTURE.md`, `docs/HOSTED_VERIFICATION_REPORT.md`, `docs/PHASE_7B_FINAL_EVALUATION.md`, `docs/PHASE_8_FINAL_REPORT.md` ready.
-- [ ] **Manual check — Physical device verification** (`MANUAL_TEST_REQUIRED`):
-  - [ ] Microphone & speech recognition on `/chat`
-  - [ ] Speaker TTS playback & Stop button on `/chat`
-  - [ ] Physical GPS permission grant/deny & manual fallback on `/profile`
-  - [ ] Mobile layout on physical Android/iOS phone
-  - [ ] External MCP Inspector connected to `https://twiggy-genie-api-pt6w.onrender.com/mcp`
-  - [ ] Render cold-start wake-up after >15 min idle
-- [ ] **Manual check — Demo video:** Check portal for exact duration/format requirements; record using [DEMO_VIDEO_SCRIPT.md](DEMO_VIDEO_SCRIPT.md) if required.
+- [x] `F-05` fallback polling test strengthened with fake timers verifying exact 10-second polling after SSE `503` (`frontend/tests/tracking.test.tsx`).
+- [x] `BUG-02` + `F-03` + `F-04` (Hinglish `₹`, Western/Indian comma grouping like `₹1,250` / `₹1,25,000`, `250/-`, `koi`/`dish`, malformed-number rejection) fixed and unit-tested (`backend/app/agent/language.py`, `backend/tests/test_multilingual.py`).
+- [x] `F-02` resolved: sanitized `docs/PHASE_8_FINAL_REPORT.md` published so all `README.md` relative links resolve on GitHub.
+- [x] `F-06` documented: strict production origin validation retained; proxy-mode MCP Inspector instructions added to [MANUAL_TESTING_GUIDE.md](MANUAL_TESTING_GUIDE.md#connecting-external-mcp-inspector-to-production-proxy-mode--f-06).
+- [x] `README.md`, `ARCHITECTURE.md`, `COPYRIGHT.md`, `docs/HOSTED_VERIFICATION_REPORT.md`, `docs/PHASE_7B_FINAL_EVALUATION.md`, `docs/PHASE_8_FINAL_REPORT.md`, `docs/PHASE_9_FINAL_REPORT.md`, and `docs/MANUAL_TESTING_GUIDE.md` ready.
+- [ ] **Manual check — Confirm Render deployed commit (`F-01`):** Open Render Dashboard → `twiggy-genie-api` → **Events** and confirm the latest commit on `main` shows **`Live`** (trigger **Manual Deploy → Deploy latest commit** if needed).
+- [ ] **Manual check — Physical device verification** (`MANUAL_TEST_REQUIRED` — see `P01–P18` in [MANUAL_TESTING_GUIDE.md](MANUAL_TESTING_GUIDE.md#production-quick-test-checklist-deployed-app)):
+  - [ ] Microphone & speech recognition on `/chat` (`P14`)
+  - [ ] Speaker TTS playback & Stop button on `/chat` (`P15`)
+  - [ ] Physical GPS permission grant/deny & manual fallback on `/profile` (`P16`)
+  - [ ] Mobile layout on physical Android/iOS phone (`P17`)
+  - [ ] External MCP Inspector (proxy mode) connected to `https://twiggy-genie-api-pt6w.onrender.com/mcp` (`P18`)
+  - [ ] Render cold-start wake-up after >15 min idle (`P01`)
+- [ ] **Manual check — Demo video:** `PROBLEM_STATEMENT.md` does **not** specify whether a demo video is mandatory or optional, nor a duration/format. Check the AccioJob submission portal; if required or desired, record using [DEMO_VIDEO_SCRIPT.md](DEMO_VIDEO_SCRIPT.md).
 - [ ] **Manual check — Submission portal:** Copy official submission portal link from AccioJob dashboard (not stored in workspace), fill all required fields, attach video if required, and submit before **27 December 2026, 11:59 PM IST**.
 - [ ] **Warm-up before judging window:** Hit `https://twiggy-genie-api-pt6w.onrender.com/ready` and confirm Supabase project is active (not paused).

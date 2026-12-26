@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, waitFor } from '@testing-library/react'
+import { render, waitFor, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { Tracking } from '../src/Orders'
@@ -47,6 +47,7 @@ function mount(initial?: Order) {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   sessionStorage.clear()
 })
@@ -103,29 +104,53 @@ describe('BUG-01 regression: Tracking SSE endpoint', () => {
     expect(fetcher.mock.calls.some(([url]) => url.endsWith(`/api/chat/conversations/${conversationId}/stream`))).toBe(false)
   })
 
-  it('keeps working via REST order fetch when SSE streaming fails', async () => {
+  it('starts 10-second REST polling fallback after SSE streaming fails', async () => {
+    vi.useFakeTimers()
     sessionStorage.setItem(sessionKey, 'test-bearer')
+    let restCalls = 0
+    const accepted: Order = {
+      ...baseOrder,
+      status: 'ACCEPTED',
+      events: [
+        ...baseOrder.events,
+        { status: 'ACCEPTED', occurred_at: '2026-12-26T00:00:30Z' },
+      ],
+    }
     const fetcher = vi.fn(async (url: string) => {
       if (url.endsWith(`/orders/${orderId}/stream`)) {
         return new Response('', { status: 503 })
+      }
+      if (url.endsWith(`/api/orders/${orderId}`)) {
+        restCalls++
+        return Response.json({ order: restCalls >= 2 ? accepted : baseOrder })
       }
       return Response.json({ order: baseOrder })
     })
     vi.stubGlobal('fetch', fetcher)
 
     const { container } = mount(baseOrder)
-    await waitFor(() => {
-      expect(fetcher).toHaveBeenCalledWith(
-        expect.stringContaining(`/api/chat/conversations/${conversationId}/orders/${orderId}/stream`),
-        expect.objectContaining({ method: 'GET' }),
-      )
+    // Flush initial mount SSE (503) and initial REST fetch (caused by initialDataUpdatedAt: 0).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
     })
-    await waitFor(() => {
-      expect(fetcher).toHaveBeenCalledWith(
-        expect.stringContaining(`/api/orders/${orderId}`),
-        expect.objectContaining({ method: 'GET' }),
-      )
-    })
+    expect(fetcher).toHaveBeenCalledWith(
+      expect.stringContaining(`/api/chat/conversations/${conversationId}/orders/${orderId}/stream`),
+      expect.objectContaining({ method: 'GET' }),
+    )
+    expect(restCalls).toBe(1)
     expect(container.querySelector('.pill')?.textContent).toBe('Placed')
+
+    // Before the 10-second interval elapses, no fallback poll should have fired.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000)
+    })
+    expect(restCalls).toBe(1)
+
+    // At >= 10 seconds, the fallback poll fires and updates the status pill.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500)
+    })
+    expect(restCalls).toBe(2)
+    expect(container.querySelector('.pill')?.textContent).toBe('Accepted')
   })
 })

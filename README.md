@@ -52,7 +52,7 @@ External AI / MCP Client ──Streamable HTTP──► /mcp (8 official tools) 
 | `track_order` | Retrieve status and history for an owned simulated order |
 | `cancel_order` | Cancel an eligible (`PLACED` / `ACCEPTED`) owned order |
 
-**Phase 7A / 7B verification:** [Hosted verification report](docs/HOSTED_VERIFICATION_REPORT.md) · [Phase 7B final evaluation](docs/PHASE_7B_FINAL_EVALUATION.md) · [Phase 8 final report](docs/PHASE_8_FINAL_REPORT.md) · [Final submission checklist](docs/FINAL_SUBMISSION_CHECKLIST.md)
+**Phase 7A / 7B / 9 verification:** [Hosted verification report](docs/HOSTED_VERIFICATION_REPORT.md) · [Phase 7B final evaluation](docs/PHASE_7B_FINAL_EVALUATION.md) · [Phase 8 final report](docs/PHASE_8_FINAL_REPORT.md) · [Phase 9 final report](docs/PHASE_9_FINAL_REPORT.md) · [Final submission checklist](docs/FINAL_SUBMISSION_CHECKLIST.md)
 
 **Phase 5B** adds the React web app to Genie, Commerce and authenticated `/mcp`. Discover dishes, edit one shared cart, inspect real tool calls and approve simulated orders. See [the user guide](docs/USER_GUIDE.md), [Phase 5B report](docs/PHASE_5B_REPORT.md) and [browser evidence](docs/BROWSER_TEST_REPORT.md).
 
