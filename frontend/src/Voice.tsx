@@ -2,11 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { Mic, Square, Volume2, X } from 'lucide-react'
 import { safe } from './api'
 
+type SpeechResult = {
+  isFinal?: boolean
+  0?: { transcript: string }
+}
 type Recognition = {
   lang: string
   interimResults: boolean
   continuous: boolean
-  onresult?: (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void
+  onresult?: (event: { resultIndex?: number; results: ArrayLike<SpeechResult> }) => void
   onerror?: (event: { error: string }) => void
   onend?: () => void
   start(): void
@@ -43,6 +47,8 @@ export function useVoice(draft: string, setDraft: (s: string) => void) {
   const current = useRef<Recognition | null>(null)
   const timeout = useRef<number | undefined>(undefined)
   const utterance = useRef<SpeechSynthesisUtterance | null>(null)
+  const baseDraftRef = useRef('')
+  const finalRef = useRef('')
   const [lang, change] = useState<Lang>('en-IN')
   const [playing, setPlaying] = useState('')
   const [listening, setListening] = useState(false)
@@ -99,13 +105,13 @@ export function useVoice(draft: string, setDraft: (s: string) => void) {
     }
   }
 
-  function finish(message: string) {
+  function finish(message: string, cancelActive = true) {
     const active = current.current
     current.current = null
     window.clearTimeout(timeout.current)
     setListening(false)
     setNotice(message)
-    active?.abort()
+    if (cancelActive) active?.abort()
   }
   function start() {
     if (!supported || !Recognizer || current.current) return
@@ -113,27 +119,63 @@ export function useVoice(draft: string, setDraft: (s: string) => void) {
     try {
       const input = new Recognizer()
       input.lang = lang
-      input.interimResults = false
-      input.continuous = false
+      // Keep listening across natural pauses and accumulate all finalized segments (BUG-08).
+      input.interimResults = true
+      input.continuous = true
+      baseDraftRef.current = draft.trim()
+      finalRef.current = ''
       current.current = input
       input.onresult = (event) => {
         if (current.current !== input) return
-        const transcript = Array.from(event.results, (r) => r[0]?.transcript || '').join(' ').trim()
-        if (!transcript) return finish(issues['no-speech'])
-        const combined = [draft.trim(), transcript].filter(Boolean).join(' ')
-        if (combined.length > 1800) return finish('Transcript too long. Try a shorter sentence.')
-        setDraft(combined)
-        finish('Check the transcript, edit it and press Send when ready.')
+        const finals: string[] = []
+        const interims: string[] = []
+        for (let i = 0; i < event.results.length; i++) {
+          const seg = event.results[i]
+          const text = (seg?.[0]?.transcript || '').trim()
+          if (!text) continue
+          // Treat segments without explicit isFinal=false as final for older/simple mocks.
+          if (seg.isFinal === false) interims.push(text)
+          else finals.push(text)
+        }
+        finalRef.current = finals.join(' ')
+        const combined = [baseDraftRef.current, finalRef.current, interims.join(' ')]
+          .filter(Boolean)
+          .join(' ')
+          .trim()
+        if (combined.length > 1800) {
+          finish('Transcript too long. Try a shorter sentence.')
+          return
+        }
+        if (combined) {
+          setDraft(combined)
+          setNotice(interims.length ? 'Listening…' : 'Listening… tap Stop when finished.')
+        }
       }
       input.onerror = ({ error }) => {
         if (current.current === input) finish(issues[error] || 'Voice input stopped. Try typing instead.')
       }
       input.onend = () => {
-        if (current.current === input) finish(issues['no-speech'])
+        if (current.current !== input) return
+        const captured = finalRef.current.trim()
+        if (captured) {
+          const merged = [baseDraftRef.current, captured].filter(Boolean).join(' ').trim()
+          if (merged.length <= 1800) setDraft(merged)
+          finish('Check the transcript, edit it and press Send when ready.', false)
+        } else {
+          finish(issues['no-speech'], false)
+        }
       }
       setNotice('Listening…')
       setListening(true)
-      timeout.current = window.setTimeout(() => finish('Recording timed out. Try again.'), 20000)
+      timeout.current = window.setTimeout(() => {
+        if (finalRef.current.trim()) {
+          const merged = [baseDraftRef.current, finalRef.current.trim()].filter(Boolean).join(' ').trim()
+          setDraft(merged)
+          finish('Check the transcript, edit it and press Send when ready.')
+        } else {
+          finish('Recording timed out. Try again.')
+        }
+      }, 20000)
       input.start()
     } catch {
       finish('Unable to start voice input. Check microphone permissions.')
@@ -148,7 +190,7 @@ export function useVoice(draft: string, setDraft: (s: string) => void) {
           {listening ? <Square size={16} /> : <Mic size={18} />}
         </button>
         {listening && <button className="icon" type="button" aria-label="Cancel recording"
-          onClick={() => finish('Recording cancelled.')}><X size={17} /></button>}
+          onClick={() => { setDraft(baseDraftRef.current); finish('Recording cancelled.') }}><X size={17} /></button>}
         <select aria-label="Speech language" value={lang} disabled={listening}
           onChange={(e) => { stopSpeaking(); change(e.target.value as Lang) }}>
           <option value="en-IN">EN</option>

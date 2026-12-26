@@ -158,7 +158,12 @@ class Run:
             return await language.edit(self, operation)
         if memory_intent in ("save", "forget"):
             return await recall.handle(self, memory_intent, fields)
-        limits = policy.update_limits(state, text)
+        is_discovery = (
+            not operation
+            and not re.search(r"\b(?:cart|basket|preview|checkout|place|confirm|cancel|track|status|where|usual|memory|preferences)\b", text)
+            and (self.hinglish or policy.intent(text) == "read")
+        )
+        limits = policy.update_limits(state, text, is_discovery=is_discovery)
         profile = work.profile
         effective = tighten(limits, Limits(diet=profile["diet"], max_total=profile["budget"],
                                              exclude_allergens=profile["allergens"]))
@@ -239,9 +244,26 @@ class Run:
         if meal := language.MEAL_QUERY.fullmatch(text):
             self.metrics["meal"] = meal[1]
             return await language.meal(self, meal[1])
+        cat, _ = policy.category(text)
+        if cat == "unsupported" and is_discovery:
+            return ("Drinks, beverages, and ice cream are not listed as separate items in the official "
+                    "competition catalogue. Would you like to browse Desserts (like Gulab Jamun, Rasmalai, "
+                    "Fruit Custard, or Chocolate Brownie) or another cuisine instead?")
+        if is_discovery and "haldiram" in text:
+            self.say("Haldiram is not in the official competition catalogue. Here are available alternatives:\n")
         if self.hinglish:
             args = language.search_args(text)
             if args is not None:
+                await self.read("search_restaurants", args)
+                return self.recommendations()
+        # Handle clear English category queries directly (e.g. "Suggest a sweetdish under 400",
+        # "any restaurant from pune with the special dessert under 400") without unnecessary ASK.
+        if is_discovery and cat and cat != "unsupported":
+            venue, _ = policy.named_search(text)
+            if not venue:
+                args = {"cuisine": cat}
+                if re.search(r"\b(?:cheapest|lowest price)\b", text):
+                    args["sort"] = "price"
                 await self.read("search_restaurants", args)
                 return self.recommendations()
         if self.target:
@@ -312,11 +334,17 @@ class Run:
             if venue:
                 args["restaurant_name"] = venue
             args["limit"] = min(args.get("limit", 5), 5)
+            # Guard BUG-03: never let a model confuse limit=5 (or another number) with max_price.
+            plain_text = self.text.replace(",", "")
+            if "max_price" in args and args["max_price"] is not None:
+                mp = str(args["max_price"])
+                if not re.search(rf"(?<!\d){re.escape(mp)}(?!\d)", plain_text):
+                    del args["max_price"]
             if "cheapest" in self.text:
                 args["sort"] = "price"
-            if self.requested and self.requested > 1:
+            if self.requested and self.requested > 1 and "max_price" not in args:
                 cap = min(self.work.profile["budget"], args["limits"].get("max_total", 2**31))
-                args["max_price"] = min(args.get("max_price") or cap, cap // self.requested)
+                args["max_price"] = cap // self.requested
         # Only a single planning turn, before any edit. Never reuse mutable state.
         key = (name, json.dumps(args, sort_keys=True))
         if key in self.read_results:
@@ -329,8 +357,17 @@ class Run:
         else:
             rows = [(r["restaurant"], r["example_dish"]) for r in result["restaurants"]]
         found = []
+        profile_allergens = set(self.work.profile["allergens"]) | set(self.effective.exclude_allergens)
         for restaurant, dish in rows:
             if not restaurant["is_open"] or (venue and venue not in restaurant["name"].casefold()):
+                continue
+            # Belt-and-suspenders BUG-04 check: never emit a dish conflicting with saved allergies/diet.
+            dish_allergens = dish.get("allergens")
+            if not isinstance(dish_allergens, list) or (set(dish_allergens) & profile_allergens):
+                continue
+            if self.effective.diet == "veg" and dish.get("veg_type") != "veg":
+                continue
+            if self.effective.diet == "jain" and (dish.get("veg_type") != "veg" or not dish.get("jain_friendly")):
                 continue
             card = policy.clean({**dish, "restaurant": restaurant["name"], "cuisine": restaurant["cuisine"],
                                  "city": restaurant.get("city", self.work.profile["city"]),

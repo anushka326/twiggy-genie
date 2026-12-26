@@ -54,10 +54,14 @@ def approve(text, reply, pending):
 
 
 def quantity(text):
-    match = re.search(r"\b(?:add|order|make (?:that|it)|quantity(?: to)?|for|set (?:it )?to)\s+"
-                      r"(\d+|" + "|".join(NUMBERS) + r")\b", text)
+    # Match explicit item counts, never currency amounts like "for 250" or "for 500 rupees".
+    match = re.search(
+        r"\b(?:add|order|make (?:that|it)|quantity(?: to)?|set (?:it )?to)\s+(\d+|" + "|".join(NUMBERS) + r")\b"
+        r"|\bfor\s+(\d+|" + "|".join(NUMBERS) + r")\s*(?:people|persons|servings|plates|guests)\b",
+        text,
+    )
     if match:
-        word = match[1]
+        word = match[1] or match[2]
         return int(word) if word.isdigit() else NUMBERS.index(word)
 
 
@@ -69,8 +73,32 @@ def ordinal(text):
     return int(match[1]) - 1 if match else None
 
 
-def update_limits(state, text):
-    """Persist user-imposed caps independently of model arguments."""
+def category(text):
+    """Map natural food-category synonyms to official dataset cuisines (or unsupported notice)."""
+    if re.search(r"\b(?:ice[ -]?cream|kulfi|smoothie|milkshake|juice|lassi|coffee|tea|chai|soda|mojito|drinks?|beverages?)\b", text):
+        return "unsupported", text
+    mapping = [
+        (r"\b(?:sweet\s*dish(?:es)?|sweets?|desserts?|mithai|meeth[ai])\b", "Desserts"),
+        (r"\b(?:street\s*food|snacks?|chaat)\b", "Street Food"),
+        (r"\b(?:south\s*indian)\b", "South Indian"),
+        (r"\b(?:north\s*indian)\b", "North Indian"),
+        (r"\b(?:chinese)\b", "Chinese"),
+        (r"\b(?:seafood)\b", "Seafood"),
+        (r"\b(?:healthy)\b", "Healthy"),
+    ]
+    for pattern, cuisine in mapping:
+        if re.search(pattern, text):
+            return cuisine, text
+    return None, text
+
+
+def update_limits(state, text, *, is_discovery=False):
+    """Persist user-imposed caps independently of model arguments.
+
+    On a new discovery turn, explicit budget/spice/diet changes replace prior
+    search-only caps (profile restrictions remain enforced unconditionally by
+    catalogue and cart services). Allergen exclusions always tighten.
+    """
     old = state.get("limits", {}).copy()
     plain = text.replace(",", "")
     caps = re.findall(r"(?:under|below|at most|within|up to|less than|budget(?: of| is)?|max(?:imum)?)"
@@ -93,17 +121,31 @@ def update_limits(state, text):
     elif "eggetarian" in text:
         diet = "eggetarian"
     low = high = None
-    if re.search(r"less spicy|milder|not spicy|mild\b|low spice", text):
+    sweet_turn = bool(re.search(r"\b(?:sweet\s*dish(?:es)?|sweets?|desserts?|mithai|meeth[ai])\b", text))
+    not_spicy_turn = bool(re.search(r"less spicy|milder|not spicy|no spice|mild\b|low spice", text))
+    spicy_turn = bool(re.search(r"\bspicy\b", text)) and not not_spicy_turn
+    if not_spicy_turn:
         focus = state.get("focus", {})
         high = max(0, focus.get("spice_level", 3) - 1) if "less" in text or "milder" in text else 1
         old.pop("min_spice", None)
-    elif re.search(r"\bspicy\b", text):
+    elif spicy_turn:
         low = 3
+        old.pop("max_spice", None)
+    elif is_discovery and sweet_turn:
+        # Desserts in the catalogue have low/zero spice; drop a stale spicy filter.
+        old.pop("min_spice", None)
         old.pop("max_spice", None)
     if m := re.search(r"\bspice(?: level)?\s*(?:of )?([0-5])\b", text):
         low = high = int(m[1])
         old.pop("min_spice", None)
         old.pop("max_spice", None)
+    if is_discovery:
+        if caps:
+            old.pop("max_total", None)
+        if eta:
+            old.pop("max_eta_minutes", None)
+        if diet:
+            old.pop("diet", None)
     new = Limits(diet=diet, exclude_allergens=sorted(exclusions),
                  max_total=min(map(int, caps), default=None),
                  max_eta_minutes=min(map(int, eta), default=None), min_spice=low, max_spice=high)
@@ -123,7 +165,7 @@ def catalogue_terms(args, rules):
     """Move category-only terms into typed filters, preserving specific names."""
     fields = dict(args)
     generic = {"meal", "meals", "lunch", "dinner", "breakfast", "food", "snack", "snacks",
-               "light", "something", "anything", "dish", "dishes", "options", "friendly"}
+               "light", "something", "anything", "dish", "dishes", "options", "friendly", "special"}
     if rules.diet in ("jain", "veg"):
         generic.update({"vegetarian", "veg"})
     if rules.diet == "jain":
@@ -170,14 +212,16 @@ def named_search(text):
     match = re.search(r"\b(?:at|from)\s+(?!most\b)([^,.!?]{1,120})", text)
     if not match:
         return None, None
-    venue = re.split(r"\s+(?:under|within|without|below|for|please|in)\b", match[1])[0].strip()
-    if not venue or re.fullmatch(r"r\d{3}", venue) or venue.startswith(("the ", "this ", "that ")):
+    venue = re.split(r"\s+(?:under|within|without|below|for|please|in|with|serving|having)\b", match[1])[0].strip()
+    cities = {"bengaluru", "bangalore", "mumbai", "delhi", "hyderabad", "chennai", "pune"}
+    if (not venue or re.fullmatch(r"r\d{3}", venue) or venue in cities
+            or venue.startswith(("the ", "this ", "that ", "any ", "some ", "my "))):
         return None, None
-    dish = re.split(r"\s+(?:under|below|for|within|without|in|up to)\b", text[:match.start()])[0]
+    dish = re.split(r"\s+(?:under|below|for|within|without|in|up to|with)\b", text[:match.start()])[0]
     dish = re.sub(r"^(?:please )?(?:find|show|suggest|recommend|get|order|i want)(?: me)?\s+", "", dish)
-    dish = re.sub(r"^(?:(?:a|an|the|cheapest|spicy|vegetarian|veg|jain|mild|some)\s+)+", "", dish).strip()
+    dish = re.sub(r"^(?:(?:a|an|the|cheapest|spicy|vegetarian|veg|jain|mild|some|any|special)\s+)+", "", dish).strip()
     if (not re.fullmatch(r"[a-z]+(?: [a-z]+){0,3}", dish)
-            or re.search(r"\b(?:food|something|anything|menu|options|meal|dinner|lunch|breakfast)\b", dish)):
+            or re.search(r"\b(?:food|something|anything|menu|options|meal|dinner|lunch|breakfast|restaurant|restaurants)\b", dish)):
         dish = None
     return venue, dish
 

@@ -461,7 +461,9 @@ function Browse() {
               >
                 Previous
               </button>
-              {list.data.total_matches} results
+              {list.data.total_matches
+                ? `Showing ${page + 1}–${Math.min(page + pageSize, list.data.total_matches)} of ${list.data.total_matches} restaurants`
+                : '0 results'}
               <button
                 className="outline"
                 disabled={page + pageSize >= list.data.total_matches}

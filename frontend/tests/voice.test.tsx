@@ -11,10 +11,14 @@ class Recognition {
   lang = ''
   onresult?: (e: { results: { transcript: string }[][] }) => void
   onerror?: (e: { error: string }) => void
+  onend?: () => void
   abort = vi.fn()
   stop = vi.fn()
   start() { Recognition.active = this }
-  say(transcript: string) { this.onresult?.({ results: [[{ transcript }]] }) }
+  say(transcript: string) {
+    this.onresult?.({ results: [[{ transcript }]] })
+    this.onend?.()
+  }
 }
 const send = vi.fn()
 function Composer() {
@@ -139,4 +143,49 @@ it.each([
   ['10:29', 'lunch'], ['10:30', 'snacks'], ['13:29', 'snacks'], ['13:30', 'dinner'],
 ])('maps UTC %s to India meal period %s', (time, name) => {
   expect(mealSuggestion(new Date('2026-12-24T' + time + ':00Z'))).toContain(name)
+})
+
+it('accumulates multi-event interim and final speech without aborting after one word (BUG-08)', () => {
+  class ContinuousRecognition {
+    static active: ContinuousRecognition
+    lang = ''
+    continuous = false
+    interimResults = false
+    onresult?: (e: { results: { isFinal?: boolean; 0: { transcript: string } }[] }) => void
+    onend?: () => void
+    abort = vi.fn()
+    stop = vi.fn(() => { this.onend?.() })
+    start() { ContinuousRecognition.active = this }
+  }
+  send.mockClear()
+  vi.stubGlobal('SpeechRecognition', ContinuousRecognition)
+  render(<Composer />)
+  fireEvent.click(screen.getByLabelText('Start voice input'))
+  const rec = ContinuousRecognition.active
+  expect(rec.continuous).toBe(true)
+  expect(rec.interimResults).toBe(true)
+
+  act(() => rec.onresult?.({ results: [{ isFinal: false, 0: { transcript: 'Suggest' } }] }))
+  expect(rec.abort).not.toHaveBeenCalled()
+  expect(screen.getByRole('textbox')).toHaveValue('Suggest')
+
+  act(() => rec.onresult?.({
+    results: [
+      { isFinal: true, 0: { transcript: 'Suggest some spicy' } },
+      { isFinal: false, 0: { transcript: 'vegetarian' } },
+    ],
+  }))
+  expect(rec.abort).not.toHaveBeenCalled()
+  expect(screen.getByRole('textbox')).toHaveValue('Suggest some spicy vegetarian')
+
+  act(() => rec.onresult?.({
+    results: [
+      { isFinal: true, 0: { transcript: 'Suggest some spicy' } },
+      { isFinal: true, 0: { transcript: 'vegetarian dishes under ₹250.' } },
+    ],
+  }))
+  expect(rec.abort).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByLabelText('Stop recording'))
+  expect(screen.getByRole('textbox')).toHaveValue('Suggest some spicy vegetarian dishes under ₹250.')
+  expect(send).not.toHaveBeenCalled()
 })

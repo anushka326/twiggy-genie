@@ -20,11 +20,17 @@ BUDGET = re.compile(
 WORDS = {
     "मुझे": "mujhe", "चाहिए": "chahiye", "खाना": "khana", "रुपये": "rupaye",
     "के": "ke", "अंदर": "andar", "शाकाहारी": "veg", "वेज": "veg", "जैन": "jain",
-    "तीखा": "spicy", "मिनट": "minute", "क्या": "kya", "है": "hai", "में": "mein",
+    "तीखा": "spicy", "तीखी": "spicy", "चटपटी": "spicy", "चटपटा": "spicy",
+    "मिनट": "minute", "क्या": "kya", "है": "hai", "में": "mein",
     "कार्ट": "cart", "मेरा": "mera", "ऑर्डर": "order", "कहाँ": "kahan", "कहां": "kahan",
-    "रद्द": "cancel", "करो": "karo", "दिखाओ": "dikhao", "मूंगफली": "peanut",
+    "रद्द": "cancel", "करो": "karo", "दिखाओ": "dikhao", "दिखा": "dikhao", "मूंगफली": "peanut",
     "एलर्जी": "allergy", "से": "se", "बिना": "bina", "मत": "mat", "एक": "ek",
     "और": "aur", "दो": "do", "डोसा": "dosa", "बजट": "budget",
+    "मीठी": "sweet", "मीठा": "sweet", "मिठाई": "mithai", "सिर्फ": "only", "सिर्फ़": "only",
+    "डिश": "dish", "अच्छा": "accha", "चलो": "chalo", "कम": "less", "थोड़ा": "little",
+    "सस्ता": "cheapest", "दूसरी": "other", "रेस्टोरेंट": "restaurant", "हल्दीराम": "haldiram",
+    "लाइक": "like", "वाला": "wala", "कोई": "koi", "कुछ": "kuch", "नहीं": "nahi", "नही": "nahi",
+    "पनीर": "paneer", "चिकन": "chicken",
 }
 ACTIONS = [
     (r"(?:mera |meri )?(?:cart|basket)(?: (?:mein|me) kya hai| (?:dikhao|batao|dikha do))", "view cart"),
@@ -62,8 +68,22 @@ def normalize(original):
         raise Stop("INJECTION_BLOCKED", "Diet, allergy aur approval checks hamesha zaroori hain.")
     if re.match(r"(?:haan|han|haaan|हाँ|हां|yes)\b", text):
         return "ambiguous approval", True, None
+    # Distinguish contrastive preference corrections (e.g. "spicy nahi, sweet dish dikhao",
+    # "चटपटी नहीं सिर्फ मीठी डिश दिखाओ", "peanut wala nahi chahiye") from true refusals ("nahi").
+    correction = bool(re.search(
+        r"\b(?:dikhao|dikha|batao|chahiye|chahie|sweet|desserts?|mithai|meeth[ai]|veg|vegetarian|jain|spicy|aur|other|dusri|under|andar)\b",
+        text,
+    )) and not re.search(r"\b(?:cancel|radd|mat|order|confirm|approve|haan|han|yes)\b", text)
     if re.search(r"\b(?:nahi|nahin|mat|don't|never)\b|नहीं|नही", text):
-        return "no", True, None
+        if not correction:
+            return "no", True, None
+        # Convert negated preferences explicitly instead of cancelling the whole request.
+        text = re.sub(r"\b(?:spicy|teekha|teekhi|tikha|chatpata|chatpati)\s+nahi(?:n)?\b", "not spicy", text)
+        text = re.sub(r"\b(peanut|moongfali|mungfali|dairy|doodh|dudh|egg|anda|ande|gluten|soy|shellfish|tree_nut)\s*(?:wala|wali)?\s*nahi(?:n)?(?:\s+chahiye)?\b", r"without \1", text)
+        text = re.sub(r"\b(?:chicken|mutton|non[- ]?veg(?:etarian)?)\s+nahi(?:n)?\b", "veg", text)
+        text = re.sub(r"\b\d{1,3}(?:,\d{3})*\s+nahi(?:n)?\b", "", text)
+        text = re.sub(r"\b(?:nahi|nahin)\b", "", text)
+        text = re.sub(r"\s+", " ", text).strip(" ,")
     if "?" in original and re.search(
             r"\b(?:cancel|radd|add|quantity|ise|isko|pasand|preferences|kar do|karo|daal do|jod do)\b", text):
         return "ambiguous action", True, None
@@ -85,6 +105,14 @@ def normalize(original):
     text = re.sub(r"\b(?:anda|ande)\b", "egg", text)
     text = re.sub(r"\b(?:shakahari|shaakahari)\b", "veg", text)
     text = BUDGET.sub(lambda m: "under " + m[1].replace(",", ""), text)
+    # Also handle speech-transcribed prefix order ("अंदर 300" / "andar 300").
+    text = re.sub(
+        r"\bandar\s+(?:₹|rs\.?|inr)?\s*"
+        r"(\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:,\d{3})+|\d+)"
+        r"(?![\d.,])(?:/-)?",
+        lambda m: "under " + m[1].replace(",", ""),
+        text,
+    )
     text = re.sub(r"\b(?:bina) (\w+)|(\w+) ke bina\b", lambda m: "without " + (m[1] or m[2]), text)
     text = re.sub(r"\b(\w+) se allerg", r"\1 allerg", text)
     return text, True, None
@@ -116,29 +144,44 @@ async def meal(run, period):
 
 
 def search_args(text):
-    """Resolve only simple category, timing and diet requests. Other discovery uses Groq."""
+    """Resolve simple category, timing, spice and diet requests cleanly."""
     args = {}
-    if re.search(r"\b(?:restaurant|cafe|house|from|at|near|dhaba|hotel|r\d{3}|d\d{4})\b", text):
+    # Strip trailing city phrase when user asks "from pune" / "in pune" (validated server-side by profile city).
+    cleaned = re.sub(r"\b(?:from|in)\s+(?:pune|bengaluru|bangalore|mumbai|delhi|hyderabad|chennai)\b", "", text)
+    if re.search(r"\b(?:house|cafe|dhaba|hotel|r\d{3}|d\d{4})\b", cleaned):
         return None
+    if "haldiram" in cleaned:
+        return {"cuisine": "Desserts"} if re.search(r"\b(?:sweet\s*dish(?:es)?|sweets?|desserts?|mithai|meeth[ai])\b", cleaned) else {}
     for name in policy.CUISINES:
-        if name.lower() in text:
+        if name.lower() in cleaned:
             args["cuisine"] = name
-            text = text.replace(name.lower(), "")
+            cleaned = cleaned.replace(name.lower(), "")
             break
-    for dish in ("masala dosa", "dosa", "idli", "paneer", "thali", "paratha", "pav bhaji", "biryani", "upma"):
-        if re.search(rf"\b{dish}\b", text):
+    if "cuisine" not in args:
+        cat, _ = policy.category(cleaned)
+        if cat and cat != "unsupported":
+            args["cuisine"] = cat
+    for dish in ("masala dosa", "dosa", "idli", "paneer", "thali", "paratha", "pav bhaji", "biryani", "upma", "gulab jamun", "rasmalai", "brownie"):
+        if re.search(rf"\b{dish}\b", cleaned):
             args["dish_name"] = dish
-            text = text.replace(dish, "")
+            cleaned = cleaned.replace(dish, "")
             break
-    words = set(re.findall(r"[a-z]+", text))
+    if re.search(r"\b(?:cheapest|sasta)\b", cleaned):
+        args["sort"] = "price"
+    words = set(re.findall(r"[a-z]+", cleaned))
     generic = set("mujhe kuch khana chahiye chahie veg vegetarian jain spicy dikhao dikha do batao "
                   "mere liye under andar minute minutes min mein me kya mil sakta hai hain se ke "
                   "allergy allergic safe option options food bina without no avoid free aur please dijiye "
-                  "quick fast chaiye rupaye tak rs inr budget do jaldi koi dish dishes".split())
+                  "quick fast chaiye rupaye tak rs inr budget do jaldi koi dish dishes "
+                  "sweet sweets sweetdish sweetdishes dessert desserts mithai meetha meethi "
+                  "snacks snack chaat light mild not less only sirf accha chalo other dusri "
+                  "special restaurant restaurants any some with the show suggest find cheapest sasta "
+                  "little evening".split())
     if any(w not in generic and not any(re.fullmatch(p, w) for p in policy.TAGS.values()) for w in words):
         return None
-    return args if args or words & {"veg", "vegetarian", "jain", "spicy", "khana", "food",
-                                     "minutes", "minute", "min", "allergy", "safe"} else None
+    return args if args or words & {"veg", "vegetarian", "jain", "spicy", "khana", "food", "sweet", "dessert",
+                                     "mithai", "meetha", "meethi", "snacks", "snack", "mild", "light",
+                                     "minutes", "minute", "min", "allergy", "safe", "cheapest", "sasta"} else None
 
 def reply(run, message):
     """Keep receipt facts and catalogue strings verbatim."""
