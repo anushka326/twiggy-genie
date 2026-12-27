@@ -35,6 +35,10 @@ class Run:
         self.requested_cuisine = None
         self.nlu_plan = None
         self.last_total_matches = 0
+        self.exact_restaurant_id = None
+        self.required_terms = []
+        self.excluded_terms = []
+        self.active_dish_category = None
 
     def elapsed(self):
         return round(1000 * (time.monotonic() - self.started), 1)
@@ -74,6 +78,26 @@ class Run:
         included = list(state.get("include_cuisines", [])) or ([self.requested_cuisine] if self.requested_cuisine else [])
         excluded = state.get("exclude_cuisines", [])
         limits = state.get("limits", {})
+        state.pop("pending_question", None)
+
+        # Specific dish/category unavailable (e.g., shawarma, roti, thali, biryani, pav)
+        if self.active_dish_category in ("shawarma", "roti", "thali", "pav", "biryani", "starter") or self.required_terms:
+            label = " ".join(self.required_terms) if self.required_terms else self.active_dish_category
+            if self.active_dish_category == "shawarma":
+                state["pending_question"] = {"kind": "suggest_rolls"}
+                return (f"I couldn't find {label} in the available {city} catalogue. "
+                        "Would you like to see similar rolls or wraps instead?")
+            if self.active_dish_category == "roti":
+                return (f"I couldn't find {label} (roti, naan, or chapati) in the available {city} catalogue "
+                        "matching your current filters. I won't substitute unrelated rice or noodles — "
+                        "would you like to see available main dishes instead?")
+            if self.active_dish_category == "thali":
+                return (f"I couldn't find a {label} matching your filters in the available {city} catalogue. "
+                        "Would you like to browse North Indian or South Indian main dishes instead?")
+            return (f"I couldn't find {label} in the available {city} catalogue matching your current filters "
+                    "(including any dietary, allergy, spice, budget, or delivery limits). "
+                    "Would you like to relax a filter or try another dish?")
+
         parts = []
         missing = [c for c in included if cuisines and c not in cuisines]
         if missing:
@@ -85,6 +109,7 @@ class Run:
                 msg += f" I kept {', '.join(excluded)} excluded as you asked."
             if avail:
                 msg += f" Available options in {city}: {', '.join(avail)}."
+                state["pending_question"] = {"kind": "browse_city_cuisines"}
             return msg + " Would you like to browse one of those instead?"
         if self.want_more and state.get("shown_ids"):
             reasons = []
@@ -100,8 +125,11 @@ class Run:
             reason_txt = f" with your {', '.join(reasons)}" if reasons else ""
             parts.append(f"I couldn't find any additional dishes beyond the {len(state['shown_ids'])} I already showed{reason_txt}.")
             if limits.get("max_eta_minutes"):
+                next_eta = min(120, limits["max_eta_minutes"] + 15)
+                state["pending_question"] = {"kind": "extend_eta", "next_eta": next_eta}
                 parts.append(f"Would you like me to extend the delivery limit beyond {limits['max_eta_minutes']} minutes?")
             elif limits.get("max_total"):
+                state["pending_question"] = {"kind": "raise_budget_or_cuisine"}
                 parts.append("Would you like to raise your budget or pick another cuisine?")
             else:
                 parts.append("Would you like to try a different cuisine or relax a filter?")
@@ -147,6 +175,10 @@ class Run:
         if len(state["options"]) == 1:
             state["restaurant"] = state["options"][0]["restaurant_id"]
         self.outcome = "recommended"
+        allergens = set(self.work.profile.get("allergens", [])) | set(state.get("limits", {}).get("exclude_allergens", []))
+        if allergens:
+            return ("\nEstimates and allergen tags come from the catalogue and do not guarantee "
+                    "absence of cross-contamination.")
         return "\nEstimates and allergen tags come from the catalogue."
 
     async def execute(self, token):
@@ -197,6 +229,9 @@ class Run:
         if policy.YES.fullmatch(text):
             if work.pending:
                 raise Stop("APPROVAL_REQUIRED", "Please confirm the current preview using its prompt.")
+            pq = state.get("pending_question")
+            if pq and not re.search(r"\b(?:confirm|approve|place)\b", text):
+                return await self._handle_pending_yes(pq)
             raise Stop("APPROVAL_REQUIRED", "Ask for a fresh checkout preview before approving.")
         checkout.invalidate(work)
         if policy.NO.fullmatch(text):
@@ -459,28 +494,29 @@ class Run:
                 elif unseen:
                     rows = unseen
         found = []
-        profile_allergens = set(self.work.profile["allergens"]) | set(self.effective.exclude_allergens)
+        # Shared authoritative hard-constraint gate (Phase 12)
         seen_ids = set(self.work.state.get("shown_ids", [])) if self.want_more else set()
-        excluded_cuisines = {c.casefold() for c in self.work.state.get("exclude_cuisines", [])}
+        profile_dict = self.work.profile
         for restaurant, dish in rows:
-            if not restaurant["is_open"] or (venue and venue not in restaurant["name"].casefold()):
+            if venue and venue not in restaurant["name"].casefold():
                 continue
-            if restaurant["cuisine"].casefold() in excluded_cuisines:
-                continue
-            if self.want_more and dish["id"] in seen_ids:
-                continue
-            # Belt-and-suspenders BUG-04 check: never emit a dish conflicting with saved allergies/diet.
-            dish_allergens = dish.get("allergens")
-            if not isinstance(dish_allergens, list) or (set(dish_allergens) & profile_allergens):
-                continue
-            if self.effective.diet == "veg" and dish.get("veg_type") != "veg":
-                continue
-            if self.effective.diet == "jain" and (dish.get("veg_type") != "veg" or not dish.get("jain_friendly")):
+            if not nlu.validate_candidate(
+                restaurant,
+                dish,
+                self.work.state,
+                profile_dict,
+                effective_diet=self.effective.diet,
+                exclude_ids=seen_ids,
+                exact_restaurant_id=self.exact_restaurant_id,
+                required_terms=self.required_terms or None,
+                excluded_terms=self.excluded_terms or None,
+                dish_category=self.active_dish_category,
+            ):
                 continue
             card = policy.clean({**dish, "restaurant": restaurant["name"], "cuisine": restaurant["cuisine"],
-                                 "city": restaurant.get("city", self.work.profile["city"]),
+                                 "city": restaurant.get("city", profile_dict["city"]),
                                  "approximate_location": result.get("approximate_location"),
-                                 "profile_version": self.work.profile["version"]})
+                                 "profile_version": profile_dict["version"]})
             self.candidates[dish["id"]] = card
             found.append({k: card[k] for k in ("id", "name", "restaurant_id", "price", "eta_minutes", "spice_level")})
         self.empty = not self.candidates
@@ -600,9 +636,41 @@ class Run:
                 messages.append(dict(role="tool", tool_call_id=call.id, content=json.dumps(result)))
         raise Stop("ITERATION_LIMIT", "I reached the planning limit. Please narrow your request.")
 
+    async def _handle_pending_yes(self, pq):
+        state = self.work.state
+        state.pop("pending_question", None)
+        kind = pq.get("kind")
+        self.text = ""
+        self.action = "read"
+        profile = self.work.profile
+        limits = Limits(**state.get("limits", {}))
+        self.effective = tighten(limits, Limits(diet=profile["diet"], max_total=profile["budget"],
+                                                exclude_allergens=profile["allergens"]))
+        if kind == "extend_eta":
+            new_eta = pq.get("next_eta", 45)
+            state.setdefault("limits", {})["max_eta_minutes"] = new_eta
+            state["shown_ids"] = []
+            self.say(f"Sure, extending the delivery limit to {new_eta} minutes.\n")
+            return await self._discover_nlu(nlu.Plan(intent="discovery", max_eta_minutes=new_eta, eta_op="set"))
+        if kind == "browse_city_cuisines":
+            state["include_cuisines"] = []
+            state.pop("last_cuisine", None)
+            state["shown_ids"] = []
+            return await self._discover_nlu(nlu.Plan(intent="discovery"))
+        if kind == "suggest_rolls":
+            state["shown_ids"] = []
+            plan = nlu.Plan(intent="discovery", dish_terms=["roll"])
+            self.required_terms = ["roll"]
+            return await self._discover_nlu(plan)
+        if kind == "raise_budget_or_cuisine":
+            return self.ask("Would you like to raise your budget, or switch to a different cuisine?")
+        return self.ask("What would you like me to adjust?")
+
     async def route_nlu(self, text):
         work, state = self.work, self.work.state
-        plan, meta = await nlu.plan_turn(self.config, self.provider, work, text, hinglish=self.hinglish)
+        state.pop("pending_question", None)
+        norm_text = nlu.normalize_dish_spelling(text)
+        plan, meta = await nlu.plan_turn(self.config, self.provider, work, norm_text, hinglish=self.hinglish)
         self.nlu_plan = plan
         self.metrics["nlu_source"] = meta["nlu_source"]
         self.metrics["llm_requests"] += meta["llm_requests"]
@@ -616,16 +684,41 @@ class Run:
         if plan.language in ("hi", "hinglish"):
             self.hinglish = True
             self.metrics["language"] = "hi-IN"
+        # Belt-and-suspenders allergy extraction: never miss declared allergies even if LLM drops one.
+        det_allergens = set()
+        for tag, words in policy.TAGS.items():
+            if re.search(rf"(?:allerg\w*|without|no|avoid|exclude|free of)\b[^.;!?]{{0,50}}\b(?:{words})\b"
+                         rf"|\b(?:{words})[ -](?:free|allerg\w*)", norm_text):
+                det_allergens.add(tag)
+        if re.search(r"\b(?:no|without|avoid|allergic to)\s+nuts?\b|\bnut allergy\b", norm_text):
+            det_allergens.update(["tree_nut", "peanut"])
+        if det_allergens:
+            plan.exclude_allergens = sorted(set(plan.exclude_allergens) | det_allergens)
         nlu.apply_plan_state(state, plan, work.profile)
+        # If the user just declared allergies with no search intent, confirm & store safely.
+        if (det_allergens and re.search(r"\ballerg\w*\b", norm_text)
+                and not re.search(r"\b(?:find|show|suggest|give|search|under|dinner|lunch|breakfast|starter|biryani|order|add)\b", norm_text)):
+            tags = ", ".join(sorted(set(state.get("limits", {}).get("exclude_allergens", []))))
+            return (f"I've recorded your allergy restriction ({tags}) for this conversation. "
+                    "All future recommendations here will exclude tagged dishes — note that catalogue allergen tags "
+                    "do not guarantee absence of cross-contamination. What would you like to eat?")
         profile = work.profile
         limits = Limits(**state.get("limits", {}))
         effective = tighten(limits, Limits(diet=profile["diet"], max_total=profile["budget"],
                                              exclude_allergens=profile["allergens"]))
         self.effective = effective
-        self.text = text
+        self.text = norm_text
         self.action = "read"
         self.requested = plan.quantity
         self.want_more = plan.exclude_previous or plan.intent == "more_options"
+        self.required_terms = list(plan.dish_terms)
+        self.excluded_terms = list(plan.exclude_dish_terms)
+        self.active_dish_category = plan.dish_category or state.get("dish_category")
+        # Detect explicit non-veg / meat keywords safely
+        if (re.search(r"\b(?:non[- ]?veg(?:etarian)?)\b", norm_text)
+                and not re.search(r"\b(?:no|without|avoid)\s+non[- ]?veg\b", norm_text)
+                and effective.diet == "nonveg"):
+            state["require_nonveg"] = True
         if state.get("include_cuisines"):
             self.requested_cuisine = state["include_cuisines"][0]
 
@@ -799,8 +892,50 @@ class Run:
             return await self.edit({"action": "remove", "dish_id": chosen["dish_id"]})
         return await self.swap(cart, text)
 
+    async def _browse_exact_restaurant(self, plan):
+        state = self.work.state
+        target_name = (plan.restaurant_name or state.get("exact_restaurant_name") or "").strip()
+        rid = None
+        if plan.same_restaurant and not plan.restaurant_name:
+            rid = state.get("exact_restaurant_id") or state.get("restaurant")
+            if not rid and state.get("options"):
+                rid = state["options"][0]["restaurant_id"]
+        if not rid and target_name:
+            for item in [*state.get("options", []), *state.get("shown_history", [])]:
+                if item.get("restaurant", "").casefold() == target_name.casefold():
+                    rid = item["restaurant_id"]
+                    break
+        if not rid and target_name:
+            # Resolve via real MCP search_restaurants and enforce EXACT restaurant name match.
+            raw = await tools.call(self, "search_restaurants", {"restaurant_name": target_name, "limit": 5})
+            matches = [r["restaurant"] for r in raw.get("restaurants", [])]
+            exact = [r for r in matches if r["name"].casefold() == target_name.casefold()]
+            if exact:
+                rid = exact[0]["id"]
+            elif len(matches) == 1 and target_name.casefold() in matches[0]["name"].casefold():
+                rid = matches[0]["id"]
+        if not rid:
+            self.outcome = "no_match"
+            return (f"I couldn't find an exact match for {target_name or 'that restaurant'} "
+                    f"in {self.work.profile['city']}. Please check the restaurant name so I don't "
+                    "substitute a different place.")
+        self.exact_restaurant_id = rid
+        state["exact_restaurant_id"] = rid
+        state["restaurant"] = rid
+        if plan.acknowledgement:
+            self.say(plan.acknowledgement + "\n")
+        menu_args = {"restaurant_id": rid}
+        if self.effective.min_spice is not None:
+            menu_args["min_spice"] = self.effective.min_spice
+        if self.effective.max_total is not None and self.effective.max_total < 2**31:
+            menu_args["max_price"] = self.effective.max_total
+        await self.read("get_menu", menu_args)
+        return self.recommendations()
+
     async def _discover_nlu(self, plan):
         state = self.work.state
+        if plan.same_restaurant or plan.restaurant_name:
+            return await self._browse_exact_restaurant(plan)
         city_cuisines = list(getattr(self.work, "city_cuisines", None) or [])
         included = list(state.get("include_cuisines", []))
         excluded = set(state.get("exclude_cuisines", []))
@@ -810,6 +945,31 @@ class Run:
             self.outcome = "no_match"
             return ("Drinks and beverages aren't listed as separate items in the official competition catalogue. "
                     "Would you like to browse Desserts or another cuisine instead?")
+
+        # If searching for a specific dish/category (e.g. biryani, shawarma, pav, roti, thali, starter),
+        # search actual dish names across ALL eligible restaurants — never assume cuisine-only!
+        dish_mode = bool(
+            self.required_terms
+            or (self.active_dish_category and self.active_dish_category != "dessert")
+        )
+        if dish_mode:
+            terms_to_try = list(self.required_terms)
+            if not terms_to_try and self.active_dish_category in ("pav", "thali", "shawarma", "biryani", "roti"):
+                terms_to_try = [self.active_dish_category]
+            if self.active_dish_category == "starter":
+                terms_to_try = ["manchurian", "chilli paneer", "kathi roll", "fish fry", "medu vada", "dabeli"]
+            for term in terms_to_try:
+                if self.metrics["tool_calls"] >= self.config.agent_max_tool_calls:
+                    break
+                # Keep dish_name concise; validate_candidate verifies every word in dish name.
+                args = {"open_only": True, "dish_name": term, "limit": 5}
+                if self.effective.min_spice:
+                    args["min_spice"] = self.effective.min_spice
+                await self.read("search_restaurants", args)
+                # For explicit non-veg multi-word requests (e.g. "chicken biryani"), search full phrase first.
+            # NEVER silently drop dish_name and return unrelated food (Phase 12).
+            return self.recommendations()
+
         if included:
             available = [c for c in included if not city_cuisines or c in city_cuisines]
             if not available:
@@ -829,27 +989,44 @@ class Run:
             query_cuisines = [None]
 
         base_args = {"open_only": True}
-        if plan.dish_terms and not self.want_more and len(query_cuisines) == 1:
-            base_args["dish_name"] = plan.dish_terms[0]
+        if self.effective.min_spice:
+            base_args["min_spice"] = self.effective.min_spice
         if re.search(r"\b(?:cheapest|lowest price)\b", self.text):
             base_args["sort"] = "price"
 
+        found_rests = []
         for cuisine in query_cuisines:
             if self.metrics["tool_calls"] >= self.config.agent_max_tool_calls:
                 break
             args = dict(base_args)
             if cuisine:
                 args["cuisine"] = cuisine
-            await self.read("search_restaurants", args)
+            res = await self.read("search_restaurants", args)
+            for opt in res.get("options", []):
+                if opt["restaurant_id"] not in found_rests:
+                    found_rests.append(opt["restaurant_id"])
             if len(self.candidates) >= 6 and not excluded:
                 break
 
-        # If a specific dish_name yielded zero matches, retry cleanly inside the cuisine once.
-        if not self.candidates and "dish_name" in base_args and self.metrics["tool_calls"] < self.config.agent_max_tool_calls:
-            for cuisine in query_cuisines[:2]:
-                args = {k: v for k, v in base_args.items() if k != "dish_name"}
-                if cuisine:
-                    args["cuisine"] = cuisine
-                await self.read("search_restaurants", args)
+        # If explicit non-veg yielded 0 from search_restaurants' single cheapest example_dish,
+        # inspect actual menus of top open restaurants in non-excluded cuisines via real MCP!
+        if not self.candidates and state.get("require_nonveg") and self.metrics["tool_calls"] < self.config.agent_max_tool_calls:
+            probe_rids = list(found_rests)
+            if not probe_rids:
+                for cuisine in query_cuisines[:3]:
+                    if self.metrics["tool_calls"] >= self.config.agent_max_tool_calls:
+                        break
+                    raw = await tools.call(self, "search_restaurants", {"open_only": True, "limit": 5, **({"cuisine": cuisine} if cuisine else {})})
+                    for r in raw.get("restaurants", []):
+                        rid = r["restaurant"]["id"]
+                        if rid not in probe_rids:
+                            probe_rids.append(rid)
+            for rid in probe_rids[:4]:
+                if self.metrics["tool_calls"] >= self.config.agent_max_tool_calls or len(self.candidates) >= 3:
+                    break
+                margs = {"restaurant_id": rid}
+                if self.effective.min_spice:
+                    margs["min_spice"] = self.effective.min_spice
+                await self.read("get_menu", margs)
 
         return self.recommendations()

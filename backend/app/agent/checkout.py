@@ -68,7 +68,8 @@ async def place(run):
     order = receipt["order"]
     work.state.update(stage="ORDER_PLACED", options=[], orders=[
         *work.state.get("orders", [])[-9:], order["order_id"]])
-    work.state.pop("focus", None)
+    for key in ("focus", "restaurant", "exact_restaurant_id", "exact_restaurant_name", "pending_question"):
+        work.state.pop(key, None)
     run.emit("order_placed", policy.clean(order))
     run.outcome = "placed"
     return f"Simulated order {order['order_id']} placed for ₹{order['total']}. Estimated {order['eta_minutes']} min."
