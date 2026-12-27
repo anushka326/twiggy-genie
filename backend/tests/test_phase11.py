@@ -65,13 +65,14 @@ def test_mumbai_zero_match_desserts_explains_dataset_honestly():
     work = SimpleNamespace(
         run_id=uuid4(), conversation_id=uuid4(),
         profile={"city": "Mumbai", "diet": "nonveg", "allergens": ["peanut"], "budget": 800, "version": 1},
-        state={"limits": {"max_total": 400}},
+        state={"limits": {"max_total": 400}, "last_cuisine": "Desserts"},
         city_cuisines=["Biryani", "Chinese", "Healthy", "Seafood", "South Indian", "Street Food"],
     )
     run = Run(cfg, work, None, lambda _: None)
     run.requested_cuisine = "Desserts"
     msg = run.recommendations()
     assert run.outcome == "no_match"
+    assert "last_cuisine" not in work.state, "Nonexistent city cuisine must be cleared so follow-ups recover"
     assert "No Desserts restaurants exist in the official Mumbai catalogue." in msg
     assert "Biryani" in msg and "Street Food" in msg
     # Hinglish adapter preserves the honest catalogue explanation instead of hiding it.

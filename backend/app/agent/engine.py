@@ -77,6 +77,7 @@ class Run:
             cuisines = list(getattr(self.work, "city_cuisines", None) or [])
             city = self.work.profile["city"]
             if self.requested_cuisine and cuisines and self.requested_cuisine not in cuisines:
+                state.pop("last_cuisine", None)
                 return (f"No {self.requested_cuisine} restaurants exist in the official {city} catalogue. "
                         f"Available cuisines in {city}: {', '.join(cuisines)}. "
                         "Would you like to browse one of those instead?")
