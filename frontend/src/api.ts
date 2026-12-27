@@ -98,8 +98,9 @@ export async function api<T>(
   method = 'GET',
   body?: unknown,
   signal?: AbortSignal,
+  timeoutMs = 45000,
 ): Promise<T> {
-  const deadline = AbortSignal.timeout(45000)
+  const deadline = AbortSignal.timeout(timeoutMs)
   const r = await fetchData(path, method, body, signal ? AbortSignal.any([signal, deadline]) : deadline)
   return r.json()
 }

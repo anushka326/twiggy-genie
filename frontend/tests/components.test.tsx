@@ -90,6 +90,35 @@ it('reports sign in failure without storing credentials', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Invalid credentials')
   expect(signedIn).not.toHaveBeenCalled()
 })
+it('shows prominent Sign up and Log in tabs with Sign up first and trims email on submit', async () => {
+  const calls: { url: string; body: string }[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: String(init?.body || '') })
+      return Response.json({ access_token: 'tok-test' }, { status: 200 })
+    }),
+  )
+  const signedIn = vi.fn()
+  render(
+    <MemoryRouter initialEntries={['/login']}>
+      <Account mode="login" signedIn={signedIn} />
+    </MemoryRouter>,
+  )
+  const nav = screen.getByRole('navigation', { name: 'Account mode' })
+  const links = nav.querySelectorAll('a')
+  expect(links).toHaveLength(2)
+  expect(links[0]).toHaveTextContent('Sign up')
+  expect(links[0]).toHaveAttribute('href', '/signup')
+  expect(links[1]).toHaveTextContent('Log in')
+  expect(links[1]).toHaveAttribute('href', '/login')
+  expect(links[1]).toHaveAttribute('aria-current', 'page')
+  fireEvent.change(screen.getByLabelText('Email address'), { target: { value: '  user@example.com  ' } })
+  fireEvent.change(screen.getByPlaceholderText('Your password'), { target: { value: 'Pass!1234' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Log in' }))
+  await vi.waitFor(() => expect(signedIn).toHaveBeenCalledWith('tok-test'))
+  expect(JSON.parse(calls[0].body).email).toBe('user@example.com')
+})
 it('renders the actual recommendation and dispatches a chat edit with the ID', () => {
   const send = vi.fn()
   render(

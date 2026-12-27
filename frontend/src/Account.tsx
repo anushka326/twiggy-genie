@@ -167,22 +167,34 @@ export default function Account({
   const [step, next] = useState(false),
     [visible, show] = useState(false),
     [busy, setBusy] = useState(false),
+    [waking, setWaking] = useState(false),
     [error, setError] = useState('')
   if (mode === 'profile') return <ProfileForm />
   const login = mode === 'login'
   async function submit(profile?: Settings) {
     if (busy) return
     setBusy(true)
+    setWaking(false)
     setError('')
+    const timer = window.setTimeout(() => setWaking(true), 4000)
     try {
-      const result = await api<{ access_token: string }>('/api/auth/' + mode, 'POST', {
-        ...credentials,
-        profile,
-      })
+      const result = await api<{ access_token: string }>(
+        '/api/auth/' + mode,
+        'POST',
+        {
+          email: credentials.email.trim(),
+          password: credentials.password,
+          profile,
+        },
+        undefined,
+        70000,
+      )
       signedIn?.(result.access_token)
     } catch (e) {
       setError(issue(e))
     } finally {
+      window.clearTimeout(timer)
+      setWaking(false)
       setBusy(false)
     }
   }
@@ -200,6 +212,24 @@ export default function Account({
         <Brand />
         <div className="auth-form">
           {expired && <Notice>Your session ended. Please sign in again.</Notice>}
+          <nav className="auth-tabs" aria-label="Account mode">
+            <Link
+              state={location.state}
+              className={!login ? 'active' : undefined}
+              aria-current={!login ? 'page' : undefined}
+              to="/signup"
+            >
+              Sign up
+            </Link>
+            <Link
+              state={location.state}
+              className={login ? 'active' : undefined}
+              aria-current={login ? 'page' : undefined}
+              to="/login"
+            >
+              Log in
+            </Link>
+          </nav>
           {!login && <span className="overline">Step {step ? '2' : '1'} of 2</span>}
           <h1>{login ? 'Welcome back' : step ? 'Make it yours' : 'Meet your Genie'}</h1>
           <p>
@@ -264,7 +294,21 @@ export default function Account({
               </button>
             </form>
           )}
-          {error && <Notice>{error}</Notice>}
+          {waking && (
+            <p role="status" className="muted mt-2">
+              Waking up the server… this can take up to 50 seconds on the free tier.
+            </p>
+          )}
+          {error && (
+            <Notice>
+              {error}{' '}
+              {!login && /already registered/i.test(error) && (
+                <Link state={location.state} className="link" to="/login">
+                  Log in instead
+                </Link>
+              )}
+            </Notice>
+          )}
           <p className="switch">
             {login ? 'New to Twiggy Genie?' : 'Already have an account?'}{' '}
             <Link state={location.state} className="link" to={login ? '/signup' : '/login'}>

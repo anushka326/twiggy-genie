@@ -595,6 +595,30 @@ pre {
   width: min(100%, 510px);
   margin-inline: auto;
 }
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 5px;
+  margin: 18px 0 14px;
+  border-radius: 14px;
+  background: var(--peach);
+}
+.auth-tabs a {
+  text-align: center;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--muted);
+  text-decoration: none;
+  transition: background 150ms ease, color 150ms ease;
+}
+.auth-tabs a.active {
+  background: #fff;
+  color: var(--orange);
+  box-shadow: 0 2px 8px rgba(34, 24, 20, 0.08);
+}
 .auth-form h1 {
   margin: 12px 0;
 }
