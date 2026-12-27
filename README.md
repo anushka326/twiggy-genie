@@ -242,8 +242,32 @@ On 22 December 2026, all 27 Phase 2 Pytest tests passed in 96.42 seconds. The re
 
 - **Free-tier hosting:** Render Free sleeps after 15 minutes of inactivity (~50–60 s cold start); Supabase Free pauses after 7 days of inactivity.
 - **Groq quota:** Organization-level free-tier rate limits apply; bounded cooldown/retry logic protects UX without bypassing limits.
-- **Physical device tests pending:** Real microphone capture, speaker TTS playback, physical GPS accuracy, and external hosted MCP Inspector connection remain marked `MANUAL_TEST_REQUIRED` in [docs/PHASE_8_FINAL_REPORT.md](docs/PHASE_8_FINAL_REPORT.md).
+- **Physical device tests pending:** Real microphone capture, speaker TTS playback, physical GPS accuracy, and external hosted MCP Inspector connection remain marked `MANUAL_TEST_REQUIRED`.
 - **Competition dataset redistribution:** The official competition archive (`1797832421911-twiggy_genie_v1.zip`) and `data/raw/*` are excluded from Git pending redistribution permission.
+
+## Feature Status & Synthetic Test Access
+
+| Category | Status | Notes |
+| --- | --- | --- |
+| Auth, profiles, 120 restaurants / 3,000 dishes, Commerce API (`M1`, `M2`) | **Implemented** | Deployed on Render + Supabase (`0004_food_memory`) |
+| Authenticated Streamable HTTP `/mcp` with all 8 official tools (`M3`) | **Implemented** | Exact schemas preserved; verified via independent Python MCP SDK |
+| Hybrid LLM-first NLP Genie agent (`M4`) + code-level guardrails (`M5`) | **Implemented** | Groq `openai/gpt-oss-120b` structured NLU, `KEEP/SET/REMOVE/REPLACE/EXCLUDE` state, shared `validate_candidate` gate, explicit confirmation + `> ₹2,000` second approval |
+| Reproducible evaluation harness (`M6`) | **Implemented** | 34/40 (85%) internal live run + 48/48 independent MCP protocol checks |
+| Streaming SSE, tool traces, preference memory, live order tracking (`G1`–`G3`) | **Implemented** | Order-specific SSE endpoint verified live |
+| Hinglish, time-of-day prompts, browser STT/TTS + Groq Whisper fallback | **Partial** | Automated tests pass; physical mic/speaker/GPS checks remain `MANUAL_TEST_REQUIRED` |
+| Google Places Live Discovery & Razorpay Test Mode | **Planned (Not Configured)** | Disabled placeholders in `.env.example`; no API keys configured |
+| Group ordering / weather recommendations | **Planned (Deferred)** | Out of scope for Round 2 |
+
+**Safe synthetic test access (no hardcoded passwords committed):**
+- **Web app:** Visit https://twiggy-genie-gules-phi.vercel.app/signup (or click the **Sign up** tab at the top of `/login`) to create any isolated synthetic account (e.g., `judge-test@example.com`) with city, address, pin, diet, allergens, and budget.
+- **Automated MCP evaluation:** Send `POST https://twiggy-genie-api-pt6w.onrender.com/api/eval/token` with `{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}` to mint a fresh isolated evaluator bearer token.
+
+## AI Usage Log
+
+This repository was developed with AI-assisted engineering tools under human direction and review:
+- **Coding assistants:** Codex and Antigravity were used across Phases 1–12 for architecture scaffolding, FastAPI/SQLAlchemy/Alembic backend implementation, React/Vite/TypeScript frontend development, test authoring, security/audit reviews, bug triage, deployment configuration, and documentation.
+- **Runtime AI provider:** Groq Cloud (`openai/gpt-oss-120b`) powers Genie's structured NLP intent extraction and natural-language planning; Groq Whisper (`whisper-large-v3-turbo`) provides an optional authenticated server-side speech-to-text fallback. All shopping facts, guardrails, permissions, totals, and order state transitions remain enforced deterministically in backend code and PostgreSQL transactions.
+- **Human verification:** Repository creation, cloud account provisioning (GitHub, Supabase, Render, Vercel, Groq), live manual acceptance testing, bug prioritization, and final submission approval were performed by the project owner.
 
 ## Project attribution
 
