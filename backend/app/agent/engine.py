@@ -6,7 +6,7 @@ import time
 from datetime import UTC, datetime
 from uuid import uuid5
 
-from app.agent import checkout, language, policy, prompt, recall, tools
+from app.agent import checkout, language, nlu, policy, prompt, recall, tools
 from app.agent.provider import Call, Groq, Stop, Usage
 from app.guardrails.commerce import tighten
 from app.schemas.commerce import Limits
@@ -33,6 +33,8 @@ class Run:
         self.hinglish = False
         self.want_more = False
         self.requested_cuisine = None
+        self.nlu_plan = None
+        self.last_total_matches = 0
 
     def elapsed(self):
         return round(1000 * (time.monotonic() - self.started), 1)
@@ -62,33 +64,86 @@ class Run:
             self.rendered.append(key)
             self.emit("recommendation", item)
             prefix = "\n" if len(self.rendered) > 1 else ""
-            self.say(f"{prefix}{len(self.rendered)}. {item['name']} ({key}) at {item['restaurant']} "
-                     f"({item['restaurant_id']}) – ₹{item['price']}, {item['eta_minutes']} min, "
-                     f"spice {item['spice_level']}/5.")
+            self.say(f"{prefix}{len(self.rendered)}. {item['name']} at {item['restaurant']} "
+                     f"— ₹{item['price']}, about {item['eta_minutes']} min, spice {item['spice_level']}/5.")
+
+    def _explain_no_match(self):
+        state = self.work.state
+        city = self.work.profile["city"]
+        cuisines = list(getattr(self.work, "city_cuisines", None) or [])
+        included = list(state.get("include_cuisines", [])) or ([self.requested_cuisine] if self.requested_cuisine else [])
+        excluded = state.get("exclude_cuisines", [])
+        limits = state.get("limits", {})
+        parts = []
+        missing = [c for c in included if cuisines and c not in cuisines]
+        if missing:
+            state.pop("last_cuisine", None)
+            state["include_cuisines"] = [c for c in included if c not in missing]
+            avail = [c for c in cuisines if c not in excluded]
+            msg = f"I don't see {', '.join(missing)} restaurants in the official {city} catalogue."
+            if excluded:
+                msg += f" I kept {', '.join(excluded)} excluded as you asked."
+            if avail:
+                msg += f" Available options in {city}: {', '.join(avail)}."
+            return msg + " Would you like to browse one of those instead?"
+        if self.want_more and state.get("shown_ids"):
+            reasons = []
+            if excluded:
+                reasons.append(f"excluding {', '.join(excluded)}")
+            if limits.get("max_eta_minutes"):
+                reasons.append(f"{limits['max_eta_minutes']}-minute delivery limit")
+            if limits.get("max_total"):
+                reasons.append(f"₹{limits['max_total']} budget")
+            if self.work.profile.get("allergens") or limits.get("exclude_allergens"):
+                tags = sorted(set(self.work.profile.get("allergens", [])) | set(limits.get("exclude_allergens", [])))
+                reasons.append(f"{', '.join(tags)} restriction")
+            reason_txt = f" with your {', '.join(reasons)}" if reasons else ""
+            parts.append(f"I couldn't find any additional dishes beyond the {len(state['shown_ids'])} I already showed{reason_txt}.")
+            if limits.get("max_eta_minutes"):
+                parts.append(f"Would you like me to extend the delivery limit beyond {limits['max_eta_minutes']} minutes?")
+            elif limits.get("max_total"):
+                parts.append("Would you like to raise your budget or pick another cuisine?")
+            else:
+                parts.append("Would you like to try a different cuisine or relax a filter?")
+            return " ".join(parts)
+        constraints = []
+        if included:
+            constraints.append(f"cuisine {', '.join(included)}")
+        if excluded:
+            constraints.append(f"excluding {', '.join(excluded)}")
+        if limits.get("max_eta_minutes"):
+            constraints.append(f"under {limits['max_eta_minutes']} min")
+        if limits.get("max_total"):
+            constraints.append(f"under ₹{limits['max_total']}")
+        if self.work.profile.get("allergens"):
+            constraints.append(f"avoiding {', '.join(self.work.profile['allergens'])}")
+        detail = f" ({', '.join(constraints)})" if constraints else ""
+        return (f"No eligible dishes matched your request{detail}. "
+                "Would you like to adjust the delivery time, budget, or cuisine?")
 
     def recommendations(self):
         state = self.work.state
         if not self.rendered:
-            for key in self.candidates:
+            ordered = sorted(
+                self.candidates.keys(),
+                key=lambda k: nlu.meal_score(self.candidates[k], state.get("meal_type")),
+            )
+            for key in ordered:
                 self.show(key)
         if not self.rendered:
             state["options"] = []
             self.outcome = "no_match"
-            cuisines = list(getattr(self.work, "city_cuisines", None) or [])
-            city = self.work.profile["city"]
-            if self.requested_cuisine and cuisines and self.requested_cuisine not in cuisines:
-                state.pop("last_cuisine", None)
-                return (f"No {self.requested_cuisine} restaurants exist in the official {city} catalogue. "
-                        f"Available cuisines in {city}: {', '.join(cuisines)}. "
-                        "Would you like to browse one of those instead?")
-            if self.want_more and state.get("shown_ids"):
-                return ("No additional eligible dishes matched your current filters beyond what I already showed. "
-                        "Try adjusting your budget, spice level, or cuisine.")
-            return ("No eligible match with these filters and your profile. "
-                    "Would you like to try a different dish or cuisine?")
+            return self._explain_no_match()
         state["options"] = [self.candidates[k] for k in self.rendered]
         shown = list(dict.fromkeys([*state.get("shown_ids", []), *self.rendered]))[-24:]
         state["shown_ids"] = shown
+        history = list(state.get("shown_history", []))
+        known = {h["id"] for h in history}
+        for item in state["options"]:
+            if item["id"] not in known:
+                history.append(item)
+                known.add(item["id"])
+        state["shown_history"] = history[-18:]
         if len(state["options"]) == 1:
             state["restaurant"] = state["options"][0]["restaurant_id"]
         self.outcome = "recommended"
@@ -172,6 +227,9 @@ class Run:
             return await language.edit(self, operation)
         if memory_intent in ("save", "forget"):
             return await recall.handle(self, memory_intent, fields)
+        # Hybrid LLM-first NLP path when real Groq provider is active.
+        if isinstance(self.provider, Groq) and self.config.groq_api_key:
+            return await self.route_nlu(text)
         is_discovery = (
             not operation
             and not re.search(r"\b(?:cart|basket|preview|checkout|place|confirm|cancel|track|status|where|usual|memory|preferences)\b", text)
@@ -325,7 +383,7 @@ class Run:
         blocked = f" Blocked by {cart['blocked_by']}." if cart["blocked_by"] else ""
         return f"{checkout.lines(cart)}. Total ₹{cart['total']}.{blocked}"
 
-    async def edit(self, args):
+    async def edit(self, args, suffix=""):
         state = self.work.state
         if args.get("action", "add") != self.action or args.get("dish_id") != self.target:
             raise Stop("UNAUTHORIZED_ACTION", "Please confirm which item and edit you intended.")
@@ -337,7 +395,7 @@ class Run:
                 if args.get("quantity", count) != count:
                     raise Stop("UNAUTHORIZED_ACTION", "The requested quantity is unclear.")
                 args["quantity"] = count
-            args["request_id"] = str(uuid5(self.work.run_id, "edit"))
+            args["request_id"] = str(uuid5(self.work.run_id, f"edit:{suffix}" if suffix else "edit"))
         result = await tools.call(self, "add_to_cart", policy.restrict("add_to_cart", args, state))
         cart = result["cart"]
         state.update(stage="SHOPPING", restaurant=cart["restaurant_id"])
@@ -403,8 +461,11 @@ class Run:
         found = []
         profile_allergens = set(self.work.profile["allergens"]) | set(self.effective.exclude_allergens)
         seen_ids = set(self.work.state.get("shown_ids", [])) if self.want_more else set()
+        excluded_cuisines = {c.casefold() for c in self.work.state.get("exclude_cuisines", [])}
         for restaurant, dish in rows:
             if not restaurant["is_open"] or (venue and venue not in restaurant["name"].casefold()):
+                continue
+            if restaurant["cuisine"].casefold() in excluded_cuisines:
                 continue
             if self.want_more and dish["id"] in seen_ids:
                 continue
@@ -538,3 +599,257 @@ class Run:
                 result = await self.read(call.name, args)
                 messages.append(dict(role="tool", tool_call_id=call.id, content=json.dumps(result)))
         raise Stop("ITERATION_LIMIT", "I reached the planning limit. Please narrow your request.")
+
+    async def route_nlu(self, text):
+        work, state = self.work, self.work.state
+        plan, meta = await nlu.plan_turn(self.config, self.provider, work, text, hinglish=self.hinglish)
+        self.nlu_plan = plan
+        self.metrics["nlu_source"] = meta["nlu_source"]
+        self.metrics["llm_requests"] += meta["llm_requests"]
+        self.metrics["provider_ms"] = round(self.metrics["provider_ms"] + meta["provider_ms"], 1)
+        if meta["provider_errors"]:
+            self.metrics["provider_errors"].extend(meta["provider_errors"])
+        if meta.get("input_tokens") is not None:
+            self.measured += 1
+            self.metrics["input_tokens"] = (self.metrics["input_tokens"] or 0) + meta["input_tokens"]
+            self.metrics["output_tokens"] = (self.metrics["output_tokens"] or 0) + (meta.get("output_tokens") or 0)
+        if plan.language in ("hi", "hinglish"):
+            self.hinglish = True
+            self.metrics["language"] = "hi-IN"
+        nlu.apply_plan_state(state, plan, work.profile)
+        profile = work.profile
+        limits = Limits(**state.get("limits", {}))
+        effective = tighten(limits, Limits(diet=profile["diet"], max_total=profile["budget"],
+                                             exclude_allergens=profile["allergens"]))
+        self.effective = effective
+        self.text = text
+        self.action = "read"
+        self.requested = plan.quantity
+        self.want_more = plan.exclude_previous or plan.intent == "more_options"
+        if state.get("include_cuisines"):
+            self.requested_cuisine = state["include_cuisines"][0]
+
+        if (re.search(r"\b(chicken|mutton|beef|prawn|fish|meat|non[- ]?veg)\b", text)
+                and effective.diet != "nonveg"
+                and not re.search(r"\b(no|without|avoid|allerg\w*)\b", text)):
+            raise Stop("DIET_CONFLICT", "That conflicts with your diet. Try a compatible vegetarian option.")
+        if re.search(r"\b(?:prawns?|shrimp|crab)\b", text) and "shellfish" in effective.exclude_allergens:
+            raise Stop("ALLERGEN_CONFLICT", "That conflicts with your shellfish exclusion. Try another dish.")
+        if (re.search(r"\beggs?\b", text) and "egg" in effective.exclude_allergens
+                and not re.search(r"\b(?:no|without|avoid|free|allerg\w*)\b", text)):
+            raise Stop("ALLERGEN_CONFLICT", "That conflicts with your egg exclusion. Try another dish.")
+
+        if plan.intent == "preview_order" or policy.natural_preview(text):
+            return await checkout.preview(self)
+        if plan.intent == "cancel_order" or re.fullmatch(
+                r"(?:please )?cancel (?:my |the |this |latest |last )?(?:order|it)"
+                r"(?: [a-f0-9-]{36})?(?: please)?[.!]*", text):
+            return await checkout.track(self, text, True)
+        if plan.intent == "track_order" or re.search(
+                r"\b(?:where is|where's|track|status|out for delivery|can i cancel|delivered)\b", text):
+            return await checkout.track(self, text, False)
+        if plan.intent == "cart_view":
+            cart = (await tools.call(self, "view_cart", {}))["cart"]
+            return self.cart_reply(cart)
+        if plan.intent == "cart_clear":
+            self.action = "clear"
+            return await self.edit({"action": "clear"})
+        if plan.intent == "preparation_note":
+            note = plan.preparation_note or "freshly prepared"
+            return (f"Got it — I've noted your preference for {note}. "
+                    "Since this is a simulated ordering app, I can't guarantee kitchen preparation or temperature, "
+                    "and I've kept your current cart and recommendations as they are.")
+        if plan.intent == "question_about_shown":
+            return self._answer_shown(plan)
+        if plan.intent == "compare_or_combine":
+            return await self._compare_or_combine(plan)
+        if plan.intent == "cart_add":
+            return await self._cart_add_nlu(plan, text)
+        if plan.intent in ("cart_remove", "cart_replace"):
+            return await self._cart_modify_nlu(plan, text)
+        if plan.intent == "general_help":
+            return (plan.acknowledgement or
+                    "I can help you discover meals, exclude cuisines or allergens, compare options within your budget, "
+                    "manage your cart, preview your order, and track simulated deliveries. What are you craving?")
+        if plan.intent == "clarification" and not (
+                state.get("include_cuisines") or state.get("exclude_cuisines")
+                or plan.meal_type or plan.dish_terms):
+            return self.ask(plan.acknowledgement or "What kind of food, cuisine, or budget would you like?")
+        return await self._discover_nlu(plan)
+
+    def _resolve_refs(self, refs, text):
+        state = self.work.state
+        pool = list(state.get("options", [])) + [
+            h for h in state.get("shown_history", [])
+            if h["id"] not in {o["id"] for o in state.get("options", [])}
+        ]
+        found = []
+        seen = set()
+        low = text.casefold()
+        if re.search(r"\b(?:both|all of (?:them|those))\b", low) and len(state.get("options", [])) >= 2:
+            return list(state["options"][:2])
+        ordinal_idx = policy.ordinal(low)
+        if ordinal_idx is not None and 0 <= ordinal_idx < len(state.get("options", [])):
+            opt = state["options"][ordinal_idx]
+            found.append(opt)
+            seen.add(opt["id"])
+        for ref in [*refs, low]:
+            token = ref.casefold().strip()
+            if not token:
+                continue
+            for item in pool:
+                if item["id"] in seen:
+                    continue
+                name = item["name"].casefold()
+                if (item["id"].casefold() == token or token in name or name in token
+                        or any(w in name for w in re.findall(r"[a-z]{4,}", token)
+                               if w not in {"food", "dish", "have", "shown", "with", "both", "from", "make", "sure", "fresh", "freshly", "served", "want", "more", "some", "that", "this", "them", "above", "please", "order", "item"})):
+                    found.append(item)
+                    seen.add(item["id"])
+        return found
+
+    def _answer_shown(self, plan):
+        matches = self._resolve_refs(plan.dish_references, self.text)
+        if not matches:
+            options = self.work.state.get("options", [])
+            if not options:
+                return self.ask("I don't have previous recommendations in this chat yet. What would you like me to look for?")
+            matches = options[:3]
+        note_text = ""
+        if plan.preparation_note:
+            note_text = (f" I've also noted your preference for {plan.preparation_note} "
+                         "(simulated orders cannot guarantee kitchen acceptance or freshness).")
+        if len(matches) == 1:
+            m = matches[0]
+            return (f"Yes, {m['name']} is available from {m['restaurant']} for ₹{m['price']} "
+                    f"(estimated {m['eta_minutes']} min).{note_text} Would you like to add it to your cart?")
+        rests = {m["restaurant_id"] for m in matches}
+        names = ", ".join(f"{m['name']} ({m['restaurant']}, ₹{m['price']})" for m in matches[:3])
+        if len(rests) == 1:
+            return (f"Yes, those are from the same restaurant: {names}.{note_text} "
+                    "Would you like me to add them to your cart?")
+        return (f"I did show those items — {names} — but they're from separate restaurants. "
+                "Your cart can hold items from one restaurant per order, so you can pick one restaurant to start."
+                + note_text)
+
+    async def _compare_or_combine(self, plan):
+        cart = (await tools.call(self, "view_cart", {}))["cart"]
+        cap = min(self.work.profile["budget"], self.work.state.get("limits", {}).get("max_total", 2**31))
+        if cart["items"]:
+            remaining = cap - cart["total"]
+            rid = cart["restaurant_id"]
+            base_msg = f"Your cart total is ₹{cart['total']}, leaving ₹{max(0, remaining)} under your ₹{cap} limit."
+        elif self.work.state.get("options"):
+            first = self.work.state["options"][0]
+            remaining = cap - first["price"]
+            rid = first["restaurant_id"]
+            base_msg = f"Pairing with {first['name']} (₹{first['price']}) leaves ₹{max(0, remaining)} under your ₹{cap} limit at {first['restaurant']}."
+        else:
+            return await self._discover_nlu(plan)
+        if remaining <= 0:
+            return f"{base_msg} There's no remaining budget for another item unless you raise your budget."
+        await self.read("get_menu", {"restaurant_id": rid, "max_price": remaining})
+        existing_ids = {i["dish_id"] for i in cart["items"]} | (
+            {self.work.state["options"][0]["id"]} if not cart["items"] and self.work.state.get("options") else set()
+        )
+        for did in list(self.candidates.keys()):
+            if did in existing_ids:
+                del self.candidates[did]
+        if not self.candidates:
+            return f"{base_msg} I didn't find another compatible dish from that restaurant within ₹{remaining}."
+        self.say(base_msg + "\n")
+        return self.recommendations()
+
+    async def _cart_add_nlu(self, plan, text):
+        matches = self._resolve_refs(plan.dish_references, text)
+        if not matches:
+            return self.ask("Which displayed dish should I add to your cart?")
+        rests = {m["restaurant_id"] for m in matches}
+        if len(rests) > 1:
+            names = ", ".join(f"{m['name']} ({m['restaurant']})" for m in matches[:2])
+            return (f"Those items are from different restaurants ({names}). "
+                    "A single order can only include one restaurant — which one should I add first?")
+        self.action = "add"
+        qty = plan.quantity or 1
+        last_reply = ""
+        for idx, item in enumerate(matches[:3]):
+            self.target = item["id"]
+            self.requested = qty
+            last_reply = await self.edit({"action": "add", "dish_id": item["id"], "quantity": qty}, suffix=str(idx))
+        return last_reply
+
+    async def _cart_modify_nlu(self, plan, text):
+        cart = (await tools.call(self, "view_cart", {}))["cart"]
+        if not cart["items"]:
+            return "Your cart is currently empty."
+        ordinal_idx = policy.ordinal(text)
+        chosen = None
+        if ordinal_idx is not None and 0 <= ordinal_idx < len(cart["items"]):
+            chosen = cart["items"][ordinal_idx]
+        else:
+            choices = policy.cart_choices(cart["items"], " ".join([*plan.dish_references, text]))
+            if len(choices) == 1:
+                chosen = choices[0]
+        if not chosen:
+            return self.ask("Which cart item would you like to change?")
+        self.old = chosen
+        self.action = "remove" if plan.intent == "cart_remove" else "replace"
+        if self.action == "remove":
+            self.target = chosen["dish_id"]
+            return await self.edit({"action": "remove", "dish_id": chosen["dish_id"]})
+        return await self.swap(cart, text)
+
+    async def _discover_nlu(self, plan):
+        state = self.work.state
+        city_cuisines = list(getattr(self.work, "city_cuisines", None) or [])
+        included = list(state.get("include_cuisines", []))
+        excluded = set(state.get("exclude_cuisines", []))
+        if plan.acknowledgement:
+            self.say(plan.acknowledgement + "\n")
+        if plan.meal_type == "beverage":
+            self.outcome = "no_match"
+            return ("Drinks and beverages aren't listed as separate items in the official competition catalogue. "
+                    "Would you like to browse Desserts or another cuisine instead?")
+        if included:
+            available = [c for c in included if not city_cuisines or c in city_cuisines]
+            if not available:
+                state["options"] = []
+                self.outcome = "no_match"
+                return self._explain_no_match()
+            query_cuisines = [c for c in available if c not in excluded]
+        elif excluded and city_cuisines:
+            allowed = [c for c in city_cuisines if c not in excluded]
+            if state.get("meal_type") == "dinner":
+                allowed.sort(key=lambda c: 0 if c in nlu.DINNER_MAIN_CUISINES else 1)
+            query_cuisines = allowed[:5]
+        elif state.get("meal_type") == "dinner" and city_cuisines:
+            allowed = [c for c in city_cuisines if c in nlu.DINNER_MAIN_CUISINES]
+            query_cuisines = (allowed or city_cuisines)[:4]
+        else:
+            query_cuisines = [None]
+
+        base_args = {"open_only": True}
+        if plan.dish_terms and not self.want_more and len(query_cuisines) == 1:
+            base_args["dish_name"] = plan.dish_terms[0]
+        if re.search(r"\b(?:cheapest|lowest price)\b", self.text):
+            base_args["sort"] = "price"
+
+        for cuisine in query_cuisines:
+            if self.metrics["tool_calls"] >= self.config.agent_max_tool_calls:
+                break
+            args = dict(base_args)
+            if cuisine:
+                args["cuisine"] = cuisine
+            await self.read("search_restaurants", args)
+            if len(self.candidates) >= 6 and not excluded:
+                break
+
+        # If a specific dish_name yielded zero matches, retry cleanly inside the cuisine once.
+        if not self.candidates and "dish_name" in base_args and self.metrics["tool_calls"] < self.config.agent_max_tool_calls:
+            for cuisine in query_cuisines[:2]:
+                args = {k: v for k, v in base_args.items() if k != "dish_name"}
+                if cuisine:
+                    args["cuisine"] = cuisine
+                await self.read("search_restaurants", args)
+
+        return self.recommendations()

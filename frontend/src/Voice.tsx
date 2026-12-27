@@ -97,6 +97,7 @@ export function useVoice(draft: string, setDraft: (s: string) => void) {
   const finalRef = useRef('')
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => (canSpeak ? synth.getVoices() : []))
   const [lang, change] = useState<Lang>('en-IN')
+  const [autoSpeak, setAutoSpeak] = useState(false)
   const [playing, setPlaying] = useState('')
   const [listening, setListening] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
@@ -171,6 +172,12 @@ export function useVoice(draft: string, setDraft: (s: string) => void) {
     const wasSame = key === playing
     stopSpeaking()
     if (!canSpeak || wasSame) return
+    // Never let an active microphone capture Genie's own spoken response.
+    if (current.current) finish('', true)
+    if (recorder.current && recorder.current.state !== 'inactive') {
+      cancelRecord.current = true
+      recorder.current.stop()
+    }
     const chunks = speechChunks(message)
     if (!chunks.length) return
     const list = voices.length ? voices : synth.getVoices()
@@ -370,6 +377,21 @@ export function useVoice(draft: string, setDraft: (s: string) => void) {
         </button>
         {listening && <button className="icon" type="button" aria-label="Cancel recording"
           onClick={cancelActive}><X size={17} /></button>}
+        {!listening && browserStt && canRecord && (
+          <button className="icon" type="button" disabled={disabled || transcribing}
+            aria-label="Record with Whisper" title="Record full sentence with Whisper"
+            onClick={() => void startWhisperFallback()}>
+            <Mic size={14} />+
+          </button>
+        )}
+        {canSpeak && (
+          <button className="icon" type="button" aria-pressed={autoSpeak}
+            aria-label="Auto-speak replies"
+            title={autoSpeak ? 'Auto-speak replies: On' : 'Auto-speak replies: Off'}
+            onClick={() => { if (autoSpeak) stopSpeaking(); setAutoSpeak(!autoSpeak) }}>
+            <Volume2 size={16} />
+          </button>
+        )}
         <select aria-label="Speech language" value={lang} disabled={listening || transcribing}
           onChange={(e) => { stopSpeaking(); change(e.target.value as Lang) }}>
           <option value="en-IN">EN</option>
@@ -386,7 +408,7 @@ export function useVoice(draft: string, setDraft: (s: string) => void) {
       {playing === key ? <Square size={14} /> : <Volume2 size={15} />}
     </button>
   }
-  return { listening: listening || transcribing, controls, speaker, notice: notice ||
+  return { listening: listening || transcribing, autoSpeak, speak, controls, speaker, notice: notice ||
     (!supported ? 'Voice input unavailable. You can still type.' : '') ||
     (!canSpeak ? 'Voice playback unavailable.' : '') }
 }

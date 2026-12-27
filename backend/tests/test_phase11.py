@@ -73,7 +73,7 @@ def test_mumbai_zero_match_desserts_explains_dataset_honestly():
     msg = run.recommendations()
     assert run.outcome == "no_match"
     assert "last_cuisine" not in work.state, "Nonexistent city cuisine must be cleared so follow-ups recover"
-    assert "No Desserts restaurants exist in the official Mumbai catalogue." in msg
+    assert "Desserts" in msg and "official Mumbai catalogue" in msg
     assert "Biryani" in msg and "Street Food" in msg
     # Hinglish adapter preserves the honest catalogue explanation instead of hiding it.
     run.hinglish = True

@@ -186,6 +186,7 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
   const feed = useRef<HTMLDivElement>(null)
   const [now, setNow] = useState(() => Date.now())
   const voice = useVoice(draft, setDraft)
+  const spokenRef = useRef('')
   const [meal, setMeal] = useState(() => mealSuggestion(new Date()))
   useEffect(() => {
     const timer = setInterval(() => setMeal(mealSuggestion(new Date())), 60000)
@@ -308,6 +309,17 @@ function Thread({ cid, sidebar }: { cid?: string; sidebar: () => void }) {
   useEffect(() => {
     if (feed.current) feed.current.scrollTop = feed.current.scrollHeight
   }, [lastId, live?.response?.events.length, prompt?.prompt_id, h?.sequence])
+  useEffect(() => {
+    const latest = h?.runs.at(-1)
+    if (!voice.autoSpeak) {
+      if (latest?.run_id) spokenRef.current = latest.run_id
+      return
+    }
+    if (!busy && latest?.run_id && latest.response?.message && spokenRef.current !== latest.run_id) {
+      spokenRef.current = latest.run_id
+      voice.speak(latest.run_id, latest.response.message)
+    }
+  }, [busy, h?.runs, voice.autoSpeak]) // eslint-disable-line react-hooks/exhaustive-deps
   async function loadOlder() {
     if (!cid || !runs[0]) return
     setPaging(true)
