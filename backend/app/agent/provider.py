@@ -83,7 +83,7 @@ class Groq:
         if not key:
             raise Stop("PROVIDER_UNAVAILABLE", BUSY)
         payload = dict(model=self.config.groq_model, messages=messages, stream=True,
-                       max_completion_tokens=850, temperature=0.1)
+                       max_completion_tokens=1200, temperature=0.1)
         if tools:
             # A sole edit function is offered only after the server resolves a
             # specific line and a user-requested action. Groq may otherwise
@@ -142,12 +142,12 @@ class Groq:
                             if choice.get("finish_reason") in ("stop", "tool_calls"):
                                 finished = True
             if not finished:
-                raise ValueError
+                raise Stop("INVALID_MODEL_RESPONSE", "Genie could not finish that response safely.")
             if usage:
                 yield Usage(int(usage["prompt_tokens"]), int(usage["completion_tokens"]))
             for call_id, name, args in chunks.values():
                 if not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,128}", call_id):
-                    raise ValueError
+                    raise Stop("INVALID_MODEL_RESPONSE", "Genie could not finish that response safely.")
                 yield Call(call_id, name, args)
         except httpx.TimeoutException:
             raise Stop("PROVIDER_TIMEOUT", "Groq took too long. Try again.", True) from None

@@ -92,6 +92,77 @@ def category(text):
     return None, text
 
 
+_WORD_VAL = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+    "thirteen": 13, "fourteen": 14, "fifteen": 15, "twenty": 20, "thirty": 30,
+    "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+}
+_SPOKEN_SCALED = re.compile(
+    r"\b(?:(one|two|three|four|five|six|seven|eight|nine)\s+thousand)?"
+    r"(?:\s*(?:and\s*)?(one|two|three|four|five|six|seven|eight|nine)\s+hundred)?"
+    r"(?:\s*(?:and\s*)?(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety))?"
+    r"(?:[\s-]+(one|two|three|four|five|six|seven|eight|nine))?\b"
+)
+
+
+def normalize_spoken_numbers(text):
+    """Convert clear spoken budget/time expressions like 'five hundred' or 'half an hour'."""
+    out = re.sub(r"\bhalf\s+(?:an\s+)?hour\b", "30 minutes", text)
+    out = re.sub(r"\b(?:an|one)\s+(?:hour|hr)\b", "1 hour", out)
+    out = re.sub(r"\btwo\s+(?:hours|hrs)\b", "2 hours", out)
+    out = re.sub(r"\b(?:quarter|15\s+min)\s+(?:of\s+)?(?:an\s+)?hour\b", "15 minutes", out)
+
+    def repl(match):
+        th, hu, te, on = match.groups()
+        if not th and not hu:
+            return match.group(0)
+        total = 0
+        if th:
+            total += _WORD_VAL[th] * 1000
+        if hu:
+            total += _WORD_VAL[hu] * 100
+        if te:
+            total += _WORD_VAL[te]
+        if on:
+            total += _WORD_VAL[on]
+        return str(total) if total > 0 else match.group(0)
+
+    return _SPOKEN_SCALED.sub(repl, out)
+
+
+def more_request(text):
+    """Detect requests asking for additional or varied recommendations."""
+    return bool(re.search(
+        r"\b(?:more\s+(?:dishes|options|variet(?:y|ies)|food|items|recommendations|suggestions|choices)"
+        r"|some\s+more|show\s+more|any\s+more|any\s+other|other\s+(?:options|dishes|variet(?:y|ies))"
+        r"|something\s+(?:else|different)|different\s+(?:dishes|options)|another\s+(?:option|dish))\b",
+        text,
+    ))
+
+
+def natural_preview(text):
+    """Map natural cart-checkout phrases to preview_order (never skipping approval)."""
+    if re.search(r"\b(?:don't|don’t|do not|never|cancel|what if|can i|should i|\?)\b", text):
+        return False
+    return bool(
+        re.fullmatch(
+            r"(?:please )?(?:check ?out|preview(?: (?:my |the )?(?:cart|order))?|"
+            r"place (?:my |the |this )?order|order now|order (?:it|my cart)|"
+            r"confirm checkout)(?: please)?[.!]*",
+            text,
+        )
+        or re.search(
+            r"\b(?:order|checkout|place|buy)\s+(?:this|the|my|all)?\s*(?:items?|food|order|everything|what(?:'s| is))?"
+            r"[^.?!]{0,30}\bin\s+(?:the|my)\s+cart\b"
+            r"|\b(?:proceed\s+to\s+checkout|checkout\s+(?:my|the)\s+cart|complete\s+(?:my|the)\s+order)\b"
+            r"|\b(?:deliver|send)\s+(?:this|it|my\s+order)\s+to\s+(?:my\s+(?:selected\s+)?address|[\w\s,-]{2,60})\b"
+            r"|\b(?:confirm|place)\s+(?:this|the|my)\s+order(?:\s+this)?\s+to\s+(?:my\s+)?address\b",
+            text,
+        )
+    )
+
+
 def update_limits(state, text, *, is_discovery=False):
     """Persist user-imposed caps independently of model arguments.
 
@@ -100,10 +171,22 @@ def update_limits(state, text, *, is_discovery=False):
     catalogue and cart services). Allergen exclusions always tighten.
     """
     old = state.get("limits", {}).copy()
-    plain = text.replace(",", "")
-    caps = re.findall(r"(?:under|below|at most|within|up to|less than|budget(?: of| is)?|max(?:imum)?)"
-                      r"\s*(?:₹|rs\.?|inr)?\s*(\d{1,9})\b(?!\s*(?:min|hour|people|person))", plain)
-    eta = re.findall(r"\b(\d{1,4})\s*(?:mins?|minutes?)\b", plain)
+    plain = normalize_spoken_numbers(text).replace(",", "")
+    # Prefer the last explicit "my budget is X" when contrasting ("given about 184 ... my budget is 500").
+    budget_explicit = re.findall(
+        r"\b(?:my\s+)?budget\s*(?:is|of|cap|limit|=)?\s*(?:₹|rs\.?|inr)?\s*(\d{1,9})\b"
+        r"(?!\s*(?:min|hour|hr|people|person))",
+        plain,
+    )
+    caps = re.findall(
+        r"(?:under|below|at most|within|up to|less than|max(?:imum)?)"
+        r"\s*(?:₹|rs\.?|inr)?\s*(\d{1,9})\b(?!\s*(?:min|hour|hr|people|person))",
+        plain,
+    )
+    selected_cap = int(budget_explicit[-1]) if budget_explicit else min(map(int, caps), default=None)
+    eta = [int(n) for n in re.findall(r"\b(\d{1,4})\s*(?:mins?|minutes?)\b", plain)]
+    for hrs in re.findall(r"\b(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)\b", plain):
+        eta.append(int(round(float(hrs) * 60)))
     exclusions = set()
     for tag, words in TAGS.items():
         if re.search(rf"(?:allerg\w*|without|no|avoid|exclude|free of)\b[^.;!?]{{0,42}}\b(?:{words})\b"
@@ -114,6 +197,7 @@ def update_limits(state, text, *, is_discovery=False):
     if re.search(r"\ballerg\w*\b", text) and not exclusions:
         raise Stop("CHECK_ALLERGY", "Which recorded allergen should I exclude? I can only check dataset tags.")
     diet = None
+    explicit_nonveg = bool(re.search(r"\bnon[- ]?veg(?:etarian)?\b", text))
     if re.search(r"\bjain\b", text):
         diet = "jain"
     elif re.search(r"\b(?:vegetarian|veg)\b", re.sub(r"non[- ]?veg(?:etarian)?", "", text)):
@@ -140,15 +224,15 @@ def update_limits(state, text, *, is_discovery=False):
         old.pop("min_spice", None)
         old.pop("max_spice", None)
     if is_discovery:
-        if caps:
+        if selected_cap is not None:
             old.pop("max_total", None)
         if eta:
             old.pop("max_eta_minutes", None)
-        if diet:
+        if diet or explicit_nonveg:
             old.pop("diet", None)
     new = Limits(diet=diet, exclude_allergens=sorted(exclusions),
-                 max_total=min(map(int, caps), default=None),
-                 max_eta_minutes=min(map(int, eta), default=None), min_spice=low, max_spice=high)
+                 max_total=selected_cap,
+                 max_eta_minutes=min(eta, default=None), min_spice=low, max_spice=high)
     limits = tighten(Limits(**old), new)
     state["limits"] = limits.model_dump(exclude_none=True)
     return limits
@@ -193,18 +277,29 @@ def catalogue_terms(args, rules):
 
 def filters_only(text, limits):
     """Allow a local search only when every constraint is already enforced."""
-    if not limits.get("diet") and not limits.get("exclude_allergens"):
+    if not limits:
         return False
-    rest = text
+    if not any(limits.get(k) for k in ("diet", "exclude_allergens", "max_total", "max_eta_minutes", "min_spice", "max_spice")):
+        return False
+    rest = normalize_spoken_numbers(text)
     for tag in limits.get("exclude_allergens", []):
         rest = re.sub(rf"\b(?:{TAGS[tag]})\b", "", rest)
     if limits.get("diet") in ("jain", "veg"):
         rest = re.sub(r"\b(?:veg|vegetarian)\b", "", rest)
     if limits.get("diet") == "jain":
         rest = re.sub(r"\bjain\b", "", rest)
-    rest = re.sub(r"\b(?:please|show|find|me|food|options|dishes|something|meal|without|no|free|of|and|avoid)\b",
-                  "", rest)
-    return not rest.strip(" ,-.!?")
+    rest = re.sub(r"\b(?:non[- ]?veg(?:etarian)?)\b", "", rest)
+    rest = re.sub(
+        r"\b(?:please|show|find|suggest|recommend|give|given|me|my|i|have|food|options|dishes|dish|"
+        r"something|some|more|other|another|different|else|variet(?:y|ies)|choices|items|meal|meals|"
+        r"without|no|free|of|and|or|so|but|like|about|approximately|approx|around|roughly|enough|"
+        r"should|be|is|was|are|it|that|this|you|your|have|just|only|a|an|the|for|in|within|under|"
+        r"below|at|most|up|to|less|than|budget|cap|limit|rupees|rupaye|rs\.?|inr|₹|hour|hours|hr|hrs|"
+        r"min|mins|minute|minutes|spicy|mild|avoid|any)\b|\d+(?:\.\d+)?",
+        "",
+        rest,
+    )
+    return not rest.strip(" ,-.!?₹:")
 
 
 def named_search(text):

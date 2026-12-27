@@ -30,7 +30,8 @@ WORDS = {
     "डिश": "dish", "अच्छा": "accha", "चलो": "chalo", "कम": "less", "थोड़ा": "little",
     "सस्ता": "cheapest", "दूसरी": "other", "रेस्टोरेंट": "restaurant", "हल्दीराम": "haldiram",
     "लाइक": "like", "वाला": "wala", "कोई": "koi", "कुछ": "kuch", "नहीं": "nahi", "नही": "nahi",
-    "पनीर": "paneer", "चिकन": "chicken",
+    "पनीर": "paneer", "चिकन": "chicken", "घंटा": "hour", "घंटे": "hours",
+    "वैरायटी": "varieties", "ज्यादा": "more", "ऑप्शन": "options",
 }
 ACTIONS = [
     (r"(?:mera |meri )?(?:cart|basket)(?: (?:mein|me) kya hai| (?:dikhao|batao|dikha do))", "view cart"),
@@ -190,6 +191,8 @@ def reply(run, message):
     if run.outcome == "recommended":
         return "\nYeh options aapke filters se match karte hain. ETA aur allergy tags catalogue se hain."
     if run.outcome == "no_match":
+        if "official " in message and "catalogue" in message:
+            return message
         return "Aapke filters ke saath koi match nahi mila. Koi aur dish dekhein?"
     if run.outcome == "cart_updated":
         return "Cart update ho gaya. " + message

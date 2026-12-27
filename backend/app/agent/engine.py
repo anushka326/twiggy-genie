@@ -31,6 +31,8 @@ class Run:
         self.target = self.old = None
         self.empty = False
         self.hinglish = False
+        self.want_more = False
+        self.requested_cuisine = None
 
     def elapsed(self):
         return round(1000 * (time.monotonic() - self.started), 1)
@@ -72,9 +74,20 @@ class Run:
         if not self.rendered:
             state["options"] = []
             self.outcome = "no_match"
+            cuisines = list(getattr(self.work, "city_cuisines", None) or [])
+            city = self.work.profile["city"]
+            if self.requested_cuisine and cuisines and self.requested_cuisine not in cuisines:
+                return (f"No {self.requested_cuisine} restaurants exist in the official {city} catalogue. "
+                        f"Available cuisines in {city}: {', '.join(cuisines)}. "
+                        "Would you like to browse one of those instead?")
+            if self.want_more and state.get("shown_ids"):
+                return ("No additional eligible dishes matched your current filters beyond what I already showed. "
+                        "Try adjusting your budget, spice level, or cuisine.")
             return ("No eligible match with these filters and your profile. "
                     "Would you like to try a different dish or cuisine?")
         state["options"] = [self.candidates[k] for k in self.rendered]
+        shown = list(dict.fromkeys([*state.get("shown_ids", []), *self.rendered]))[-24:]
+        state["shown_ids"] = shown
         if len(state["options"]) == 1:
             state["restaurant"] = state["options"][0]["restaurant_id"]
         self.outcome = "recommended"
@@ -176,9 +189,7 @@ class Run:
         if (re.search(r"\beggs?\b", text) and "egg" in effective.exclude_allergens
                 and not re.search(r"\b(?:no|without|avoid|free|allerg\w*)\b", text)):
             raise Stop("ALLERGEN_CONFLICT", "That conflicts with your egg exclusion. Try another dish.")
-        if re.fullmatch(r"(?:please )?(?:check ?out|preview(?: (?:my |the )?(?:cart|order))?|"
-                        r"place (?:my |the |this )?order|order now|order (?:it|my cart)|"
-                        r"confirm checkout)(?: please)?[.!]*", text):
+        if policy.natural_preview(text):
             return await checkout.preview(self)
         if re.fullmatch(r"(?:please )?cancel (?:my |the |this |latest |last )?(?:order|it)"
                         r"(?: [a-f0-9-]{36})?(?: please)?[.!]*", text):
@@ -186,6 +197,7 @@ class Run:
         if re.search(r"\b(?:where is|where's|track|status|out for delivery|accepted|can i cancel|delivered)\b", text):
             return await checkout.track(self, text, False)
         self.action = "read" if self.hinglish else policy.intent(text)
+        self.want_more = is_discovery and policy.more_request(text)
         self.requested = policy.quantity(text)
         if self.requested is not None and not 1 <= self.requested <= 99:
             raise Stop("INVALID_ARGUMENTS", "Choose a quantity between 1 and 99.")
@@ -245,6 +257,13 @@ class Run:
             self.metrics["meal"] = meal[1]
             return await language.meal(self, meal[1])
         cat, _ = policy.category(text)
+        if is_discovery and cat and cat != "unsupported":
+            if state.get("last_cuisine") != cat:
+                state["shown_ids"] = []
+            self.requested_cuisine = cat
+            state["last_cuisine"] = cat
+        elif is_discovery and not self.want_more and re.search(r"\b(?:biryani|dosa|idli|paneer|paratha|thali|noodles|rice|fried rice|chaat|bhel|puri|pulao|tikka|curry|masala)\b", text):
+            state.pop("last_cuisine", None)
         if cat == "unsupported" and is_discovery:
             return ("Drinks, beverages, and ice cream are not listed as separate items in the official "
                     "competition catalogue. Would you like to browse Desserts (like Gulab Jamun, Rasmalai, "
@@ -254,6 +273,9 @@ class Run:
         if self.hinglish:
             args = language.search_args(text)
             if args is not None:
+                if args.get("cuisine"):
+                    self.requested_cuisine = args["cuisine"]
+                    state["last_cuisine"] = args["cuisine"]
                 await self.read("search_restaurants", args)
                 return self.recommendations()
         # Handle clear English category queries directly (e.g. "Suggest a sweetdish under 400",
@@ -266,6 +288,14 @@ class Run:
                     args["sort"] = "price"
                 await self.read("search_restaurants", args)
                 return self.recommendations()
+        # Handle "more dishes" / "more varieties" / budget-update follow-ups deterministically without
+        # repeating previously shown options or risking an unnecessary LLM clarification/failure.
+        if is_discovery and self.want_more and not self.target:
+            args = {}
+            if state.get("last_cuisine"):
+                args["cuisine"] = state["last_cuisine"]
+            await self.read("search_restaurants", args)
+            return self.recommendations()
         if self.target:
             self.allowed = {"add_to_cart"}
         else:
@@ -351,15 +381,31 @@ class Run:
             self.metrics["reused_reads"] += 1
             return self.read_results[key]
         result = await tools.call(self, name, args)
+        if name == "search_restaurants" and args.get("cuisine") and not self.requested_cuisine:
+            self.requested_cuisine = args["cuisine"]
         if name == "get_menu":
             self.work.state["restaurant"] = result["restaurant"]["id"]
             rows = [(result["restaurant"], d) for d in result["dishes"]]
         else:
             rows = [(r["restaurant"], r["example_dish"]) for r in result["restaurants"]]
+            # When the user asks for "more" dishes/varieties, page forward once if page 0 was already shown.
+            if self.want_more and rows:
+                seen = set(self.work.state.get("shown_ids", []))
+                unseen = [row for row in rows if row[1]["id"] not in seen]
+                if not unseen and result.get("total_matches", 0) > args.get("offset", 0) + args.get("limit", 5):
+                    next_args = {**args, "offset": args.get("offset", 0) + args.get("limit", 5)}
+                    next_result = await tools.call(self, name, next_args)
+                    rows = [(r["restaurant"], r["example_dish"]) for r in next_result["restaurants"]]
+                    result = next_result
+                elif unseen:
+                    rows = unseen
         found = []
         profile_allergens = set(self.work.profile["allergens"]) | set(self.effective.exclude_allergens)
+        seen_ids = set(self.work.state.get("shown_ids", [])) if self.want_more else set()
         for restaurant, dish in rows:
             if not restaurant["is_open"] or (venue and venue not in restaurant["name"].casefold()):
+                continue
+            if self.want_more and dish["id"] in seen_ids:
                 continue
             # Belt-and-suspenders BUG-04 check: never emit a dish conflicting with saved allergies/diet.
             dish_allergens = dish.get("allergens")

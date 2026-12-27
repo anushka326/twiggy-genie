@@ -20,6 +20,7 @@ from starlette.routing import Route
 
 from app.api.accounts import router
 from app.api.chat import router as chat_router
+from app.api.voice import router as voice_router
 from app.agent.provider import Groq
 from app.agent.store import Store
 from app.models.chat import AgentRun, Conversation
@@ -50,7 +51,7 @@ def error(status: int, code: str, message: str, field: str | None = None,
 class RateLimit:
     """Bounded per-process protection for the prototype. Called on the event loop."""
     limits = {"/api/auth/login": 30, "/api/auth/signup": 20, "/api/eval/token": 120,
-              PATH: 240, "/api/chat": 45}
+              PATH: 240, "/api/chat": 45, "/api/voice/transcribe": 20}
 
     def __init__(self):
         self.windows = OrderedDict()
@@ -159,6 +160,7 @@ def create_app(settings: Settings | None = None, engine: Engine | Connection | N
     app.include_router(router)
     app.include_router(commerce_router)
     app.include_router(chat_router)
+    app.include_router(voice_router)
     # An ASGI route passes the original path to the SDK, with no mount redirect.
     mcp = CommerceMCP(config, app.state.engine)
     app.state.chat = Store(config, app.state.engine, mcp.guard)

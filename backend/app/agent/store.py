@@ -16,7 +16,7 @@ from app.services import memory as tastes_service
 from app.core.errors import ApiError, unauthorized
 from app.core.security import authenticate
 from app.models.chat import AgentRun, Conversation
-from app.models.foundation import Profile
+from app.models.foundation import Profile, Restaurant
 from app.schemas.chat import ChatInfo, History, Turn
 
 
@@ -33,6 +33,7 @@ class Work:
     pending: dict | None = field(default=None, repr=False)
     memory: tastes_service.Memory | None = field(default=None, repr=False)
     memory_edit: object = field(default=None, repr=False)
+    city_cuisines: list[str] = field(default_factory=list)
 
 
 def info(chat):
@@ -163,9 +164,13 @@ class Store:
         chat.state = {**state, "stage": "RUNNING", "prompt": None}
         db.add(AgentRun(id=rid, conversation_id=cid, event_id=data.event_id,
                         sequence=chat.sequence, message=message, reply_to_prompt_id=data.reply_to_prompt_id))
+        city_cuisines = list(db.scalars(
+            select(Restaurant.cuisine).where(Restaurant.city == profile.city, Restaurant.is_open.is_(True))
+            .distinct().order_by(Restaurant.cuisine)
+        ).all())
         tastes = tastes_service.snapshot(db, uid) if wants_memory(message) else None
         return Work(cid, rid, data.event_id, message, data.reply_to_prompt_id,
-                    state, public, history, pending, tastes)
+                    state, public, history, pending, tastes, city_cuisines=city_cuisines)
 
     def finish(self, db, work, result):
         chat = db.get(Conversation, work.conversation_id, with_for_update=True)

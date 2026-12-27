@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { useState } from 'react'
-import { spokenText, useVoice } from '../src/Voice'
+import { spokenText, speechChunks, useVoice } from '../src/Voice'
 import { toTurn } from '../src/ChatParts'
 import { mealSuggestion } from '../src/meals'
 import type { Prompt } from '../src/types'
@@ -188,4 +188,51 @@ it('accumulates multi-event interim and final speech without aborting after one 
   fireEvent.click(screen.getByLabelText('Stop recording'))
   expect(screen.getByRole('textbox')).toHaveValue('Suggest some spicy vegetarian dishes under ₹250.')
   expect(send).not.toHaveBeenCalled()
+})
+
+it('formats natural spoken text, strips internal IDs, and chunks long responses for TTS', () => {
+  const sample = '1. Mutton Biryani (D1226) at Spice House (R068) – ₹184, 21 min, spice 4/5.'
+  const chunks = speechChunks(sample)
+  expect(chunks.join(' ')).not.toContain('D1226')
+  expect(chunks.join(' ')).not.toContain('R068')
+  expect(chunks.join(' ')).toContain('rupees 184')
+  expect(chunks.join(' ')).toContain('21 minutes')
+  expect(chunks.join(' ')).toContain('spice level 4 out of 5')
+
+  const longMsg = Array.from({ length: 8 }, (_, i) => `Sentence number ${i + 1} has fresh food options.`).join(' ')
+  const split = speechChunks(longMsg, 120)
+  expect(split.length).toBeGreaterThan(2)
+  expect(split.every((c) => c.length <= 120)).toBe(true)
+})
+
+it('loads async voices via voiceschanged and speaks chunk queue sequentially', () => {
+  let listener: (() => void) | undefined
+  let currentVoices: { lang: string }[] = []
+  const spoken: { text: string; lang: string; onend?: () => void }[] = []
+  const synth = {
+    speak: vi.fn((u) => { spoken.push(u) }),
+    cancel: vi.fn(),
+    getVoices: () => currentVoices,
+    addEventListener: vi.fn((ev: string, fn: () => void) => { if (ev === 'voiceschanged') listener = fn }),
+    removeEventListener: vi.fn(),
+  }
+  vi.stubGlobal('speechSynthesis', synth)
+  vi.stubGlobal('SpeechSynthesisUtterance', class {
+    text: string
+    lang = ''
+    onend?: () => void
+    onerror?: () => void
+    constructor(text: string) { this.text = text }
+  })
+  render(<Composer />)
+  expect(synth.addEventListener).toHaveBeenCalledWith('voiceschanged', expect.any(Function))
+  currentVoices = [{ lang: 'en-IN' }, { lang: 'hi-IN' }]
+  act(() => { listener?.() })
+  fireEvent.change(screen.getByLabelText('Speech language'), { target: { value: 'hi-IN' } })
+  fireEvent.click(screen.getAllByLabelText('Speak response')[0])
+  expect(spoken).toHaveLength(1)
+  expect(spoken[0].lang).toBe('hi-IN')
+  expect(spoken[0].text).toBe('Cart has two idlis.')
+  act(() => { spoken[0].onend?.() })
+  expect(screen.getAllByLabelText('Speak response')).toHaveLength(2)
 })
